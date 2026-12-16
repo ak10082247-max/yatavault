@@ -42,6 +42,17 @@ abstract class VaultCryptoBridge {
 
   /// Decrypts an item strictly into volatile memory (zero disk cache).
   Future<Uint8List> readVaultItemInMemory(String itemId);
+
+  /// Decrypts and parses `.docx`, `.rtf`, `.xlsx`, `.pptx`, or `.pdf` strictly inside RAM.
+  Future<RenderedDocument> renderVaultDocumentInMemory(String itemId);
+
+  /// Decrypts and renders a single 0-based PDF page into in-memory PNG bytes.
+  Future<Uint8List> renderVaultPdfPageInMemory({
+    required String itemId,
+    required int pageIndex,
+    double scale = 1.5,
+  });
+
   Future<void> deleteVaultItem(String itemId);
 
   Future<String> pairBleToken({
@@ -194,6 +205,61 @@ class RustVaultCryptoBridge implements VaultCryptoBridge {
   @override
   Future<Uint8List> readVaultItemInMemory(String itemId) {
     return rust_api.readVaultItemInMemory(itemId: itemId);
+  }
+
+  @override
+  Future<RenderedDocument> renderVaultDocumentInMemory(String itemId) async {
+    final dto = await rust_api.renderVaultDocumentInMemory(itemId: itemId);
+    return RenderedDocument(
+      kind: dto.kind,
+      title: dto.title,
+      engine: dto.engine,
+      pageCount: dto.pageCount,
+      blocks: dto.blocks
+          .map(
+            (b) => DocBlock(
+              blockType: b.blockType,
+              level: b.level,
+              runs: b.runs
+                  .map(
+                    (r) => DocTextRun(
+                      text: r.text,
+                      bold: r.bold,
+                      italic: r.italic,
+                      underline: r.underline,
+                      strikethrough: r.strikethrough,
+                      fontSizePt: r.fontSizePt,
+                    ),
+                  )
+                  .toList(),
+              tableRows: b.tableRows,
+              imageBytes: b.imageBytes,
+            ),
+          )
+          .toList(),
+      sheets: dto.sheets
+          .map(
+            (s) => SpreadsheetSheet(
+              name: s.name,
+              rows: s.rows,
+              truncated: s.truncated,
+            ),
+          )
+          .toList(),
+    );
+  }
+
+  @override
+  Future<Uint8List> renderVaultPdfPageInMemory({
+    required String itemId,
+    required int pageIndex,
+    double scale = 1.5,
+  }) {
+    return rust_api.renderVaultPdfPageInMemory(
+      itemId: itemId,
+      pageIndex: pageIndex,
+      scale: scale,
+    );
   }
 
   @override

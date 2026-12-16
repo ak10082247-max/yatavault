@@ -8,9 +8,10 @@ import 'package:yatavault/core/theme/app_theme.dart';
 import 'package:yatavault/data/services/dead_mans_switch_controller.dart';
 import 'package:yatavault/domain/models/vault_models.dart';
 
-/// In-app secure camera screen that encrypts captured image bytes directly
-/// from volatile RAM into AES-256-GCM without leaving unencrypted files in
-/// gallery or OS storage.
+/// In-app secure camera screen that probes cameras on ANY platform (Windows
+/// webcams via Media Foundation, Android CameraX, iOS AVFoundation) and
+/// encrypts captured image bytes directly from volatile RAM into AES-256-GCM
+/// without saving unencrypted photos to OS galleries.
 class SecureCameraScreen extends ConsumerStatefulWidget {
   const SecureCameraScreen({super.key});
 
@@ -19,6 +20,8 @@ class SecureCameraScreen extends ConsumerStatefulWidget {
 }
 
 class _SecureCameraScreenState extends ConsumerState<SecureCameraScreen> {
+  List<CameraDescription> _cameras = <CameraDescription>[];
+  int _selectedCameraIdx = 0;
   CameraController? _cameraController;
   bool _initializing = true;
   bool _capturing = false;
@@ -30,27 +33,30 @@ class _SecureCameraScreenState extends ConsumerState<SecureCameraScreen> {
     _initCamera();
   }
 
-  Future<void> _initCamera() async {
+  Future<void> _initCamera({int cameraIndex = 0}) async {
+    setState(() {
+      _initializing = true;
+      _statusMessage = null;
+    });
+    final previous = _cameraController;
+    _cameraController = null;
+    await previous?.dispose();
+
     try {
-      if (!(Platform.isAndroid || Platform.isIOS)) {
+      final cameras = _cameras.isNotEmpty ? _cameras : await availableCameras();
+      if (cameras.isEmpty) {
+        if (!mounted) return;
         setState(() {
           _initializing = false;
           _statusMessage =
-              'Live hardware camera preview is enabled on Android & iOS. On desktop hosts, you can test direct RAM-to-AES-256-GCM image capture below.';
+              'No camera sensor was detected on this device. You can retry or test direct RAM-to-AES-256-GCM capture below.';
         });
         return;
       }
 
-      final cameras = await availableCameras();
-      if (cameras.isEmpty) {
-        setState(() {
-          _initializing = false;
-          _statusMessage = 'No camera sensor detected on this device.';
-        });
-        return;
-      }
+      final safeIdx = cameraIndex.clamp(0, cameras.length - 1);
       final ctrl = CameraController(
-        cameras.first,
+        cameras[safeIdx],
         ResolutionPreset.high,
         enableAudio: false,
       );
@@ -60,6 +66,8 @@ class _SecureCameraScreenState extends ConsumerState<SecureCameraScreen> {
         return;
       }
       setState(() {
+        _cameras = cameras;
+        _selectedCameraIdx = safeIdx;
         _cameraController = ctrl;
         _initializing = false;
       });
@@ -67,9 +75,16 @@ class _SecureCameraScreenState extends ConsumerState<SecureCameraScreen> {
       if (!mounted) return;
       setState(() {
         _initializing = false;
-        _statusMessage = 'Camera initialization unavailable: $e';
+        _statusMessage =
+            'Camera hardware unavailable on ${Platform.operatingSystem}: $e';
       });
     }
+  }
+
+  Future<void> _switchCamera() async {
+    if (_cameras.length < 2 || _initializing || _capturing) return;
+    final nextIdx = (_selectedCameraIdx + 1) % _cameras.length;
+    await _initCamera(cameraIndex: nextIdx);
   }
 
   @override
@@ -124,7 +139,7 @@ class _SecureCameraScreenState extends ConsumerState<SecureCameraScreen> {
     }
   }
 
-  /// Minimal valid 1x1 PNG in memory for desktop/emulator RAM-encryption verification.
+  /// Minimal valid 1x1 PNG in memory for headless/sensorless RAM-encryption verification.
   Future<void> _captureSyntheticMemoryTestFrame() async {
     setState(() => _capturing = true);
     final pngBytes = Uint8List.fromList(<int>[
@@ -156,8 +171,22 @@ class _SecureCameraScreenState extends ConsumerState<SecureCameraScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final activeCamName = _cameras.isNotEmpty
+        ? _cameras[_selectedCameraIdx].name
+        : null;
+
     return Scaffold(
-      appBar: AppBar(title: const Text('In-App Secure Camera')),
+      appBar: AppBar(
+        title: const Text('In-App Secure Camera'),
+        actions: <Widget>[
+          if (_cameras.length > 1)
+            IconButton(
+              tooltip: 'Switch Camera',
+              onPressed: _switchCamera,
+              icon: const Icon(Icons.cameraswitch_rounded),
+            ),
+        ],
+      ),
       body: Padding(
         padding: const EdgeInsets.all(20),
         child: Column(
@@ -169,15 +198,20 @@ class _SecureCameraScreenState extends ConsumerState<SecureCameraScreen> {
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(color: YataColors.borderSubtle),
               ),
-              child: const Row(
+              child: Row(
                 children: <Widget>[
-                  Icon(Icons.shield_rounded,
-                      color: YataColors.statusUnlocked, size: 18),
-                  SizedBox(width: 8),
+                  const Icon(
+                    Icons.shield_rounded,
+                    color: YataColors.statusUnlocked,
+                    size: 18,
+                  ),
+                  const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'Captured frames bypass OS photo galleries and encrypt directly from volatile memory to AES-256-GCM.',
-                      style: TextStyle(
+                      activeCamName != null
+                          ? 'Active sensor: $activeCamName - frames bypass OS galleries and encrypt directly into AES-256-GCM.'
+                          : 'Captured frames bypass OS photo galleries and encrypt directly from volatile memory to AES-256-GCM.',
+                      style: const TextStyle(
                         fontSize: 12.5,
                         color: YataColors.textSecondary,
                       ),
@@ -191,9 +225,11 @@ class _SecureCameraScreenState extends ConsumerState<SecureCameraScreen> {
               child: _initializing
                   ? const Center(child: CircularProgressIndicator())
                   : _cameraController != null
-                      ? ClipRRect(
-                          borderRadius: BorderRadius.circular(16),
-                          child: CameraPreview(_cameraController!),
+                      ? Center(
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(16),
+                            child: CameraPreview(_cameraController!),
+                          ),
                         )
                       : Center(
                           child: ConstrainedBox(
@@ -219,15 +255,28 @@ class _SecureCameraScreenState extends ConsumerState<SecureCameraScreen> {
                                       ),
                                     ),
                                     const SizedBox(height: 16),
-                                    FilledButton.icon(
-                                      onPressed: _capturing
-                                          ? null
-                                          : _captureSyntheticMemoryTestFrame,
-                                      icon: const Icon(
-                                          Icons.enhanced_encryption_rounded),
-                                      label: const Text(
-                                        'Capture In-Memory Test Frame',
-                                      ),
+                                    Wrap(
+                                      spacing: 10,
+                                      runSpacing: 10,
+                                      alignment: WrapAlignment.center,
+                                      children: <Widget>[
+                                        OutlinedButton.icon(
+                                          onPressed: _initCamera,
+                                          icon: const Icon(Icons.refresh_rounded),
+                                          label: const Text('Retry Camera Scan'),
+                                        ),
+                                        FilledButton.icon(
+                                          onPressed: _capturing
+                                              ? null
+                                              : _captureSyntheticMemoryTestFrame,
+                                          icon: const Icon(
+                                            Icons.enhanced_encryption_rounded,
+                                          ),
+                                          label: const Text(
+                                            'Capture In-Memory Test Frame',
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ],
                                 ),

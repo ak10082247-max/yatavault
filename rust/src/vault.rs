@@ -623,6 +623,45 @@ impl VaultManager {
         Ok(plaintext)
     }
 
+    /// Decrypt and parse a rich document (`.docx`, `.rtf`, `.xlsx`, `.pptx`, `.pdf`)
+    /// strictly inside volatile RAM using ArtCraft `craft-libs` & `hayro`.
+    pub fn render_item_document_in_memory(
+        &self,
+        item_id: &str,
+    ) -> Result<crate::doc_viewer::RenderedDocument, VaultError> {
+        let guard = self.session.read().map_err(|_| VaultError::LockPoisoned)?;
+        let session = guard.as_ref().ok_or(VaultError::VaultLocked)?;
+        let meta = session
+            .index
+            .entries
+            .iter()
+            .find(|e| e.id == item_id)
+            .ok_or_else(|| VaultError::ItemNotFound(item_id.to_string()))?;
+
+        let blob_bytes = fs::read(session.blob_path(item_id))?;
+        let aad = session.blob_aad(item_id);
+        let plaintext = decrypt_aes256_gcm(&session.file_key, &blob_bytes, &aad)?;
+        crate::doc_viewer::render_document_in_memory(
+            &meta.original_filename,
+            &meta.mime_type,
+            &plaintext,
+        )
+        .map_err(VaultError::InvalidArchive)
+    }
+
+    /// Decrypt and rasterize a single 0-based PDF page strictly inside volatile RAM.
+    pub fn render_item_pdf_page_in_memory(
+        &self,
+        item_id: &str,
+        page_index: u32,
+        scale: f32,
+    ) -> Result<Zeroizing<Vec<u8>>, VaultError> {
+        let plaintext = self.read_item_in_memory(item_id)?;
+        let png_bytes = crate::doc_viewer::render_pdf_page_png(&plaintext, page_index, scale)
+            .map_err(VaultError::InvalidArchive)?;
+        Ok(Zeroizing::new(png_bytes))
+    }
+
     /// Atomically remove item from `vault_index.enc` FIRST, then wipe and unlink the blob file.
     /// Ordering index commit before blob deletion guarantees crash consistency on power loss.
     pub fn delete_item(&self, item_id: &str) -> Result<(), VaultError> {

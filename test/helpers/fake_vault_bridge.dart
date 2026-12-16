@@ -191,6 +191,29 @@ class FakeVaultCryptoBridge implements VaultCryptoBridge {
   }
 
   @override
+  Future<RenderedDocument> renderVaultDocumentInMemory(String itemId) async {
+    if (!unlocked) throw StateError('Vault locked');
+    final meta = _items[itemId];
+    if (meta == null) throw StateError('Item not found');
+    return RenderedDocument(
+      kind: 'unsupported',
+      title: meta.originalFilename,
+      engine: 'fake-test-bridge',
+      pageCount: 0,
+    );
+  }
+
+  @override
+  Future<Uint8List> renderVaultPdfPageInMemory({
+    required String itemId,
+    required int pageIndex,
+    double scale = 1.5,
+  }) async {
+    if (!unlocked) throw StateError('Vault locked');
+    return Uint8List(0);
+  }
+
+  @override
   Future<void> deleteVaultItem(String itemId) async {
     if (!unlocked) throw StateError('Vault locked');
     _items.remove(itemId);

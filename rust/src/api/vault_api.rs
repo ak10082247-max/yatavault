@@ -306,9 +306,99 @@ pub fn put_vault_item(
         .map_err(|e| e.to_string())
 }
 
+#[derive(Debug, Clone)]
+pub struct DocTextRunDto {
+    pub text: String,
+    pub bold: bool,
+    pub italic: bool,
+    pub underline: bool,
+    pub strikethrough: bool,
+    pub font_size_pt: f32,
+}
+
+#[derive(Debug, Clone)]
+pub struct DocBlockDto {
+    pub block_type: String,
+    pub level: u8,
+    pub runs: Vec<DocTextRunDto>,
+    pub table_rows: Vec<Vec<String>>,
+    pub image_bytes: Option<Vec<u8>>,
+}
+
+#[derive(Debug, Clone)]
+pub struct SpreadsheetSheetDto {
+    pub name: String,
+    pub rows: Vec<Vec<String>>,
+    pub truncated: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct RenderedDocumentDto {
+    pub kind: String,
+    pub title: String,
+    pub engine: String,
+    pub page_count: u32,
+    pub blocks: Vec<DocBlockDto>,
+    pub sheets: Vec<SpreadsheetSheetDto>,
+}
+
 pub fn read_vault_item_in_memory(item_id: String) -> Result<Vec<u8>, String> {
     manager()
         .read_item_in_memory(&item_id)
+        .map(|mut z| std::mem::take(&mut *z))
+        .map_err(|e| e.to_string())
+}
+
+pub fn render_vault_document_in_memory(item_id: String) -> Result<RenderedDocumentDto, String> {
+    manager()
+        .render_item_document_in_memory(&item_id)
+        .map(|doc| RenderedDocumentDto {
+            kind: doc.kind,
+            title: doc.title,
+            engine: doc.engine,
+            page_count: doc.page_count,
+            blocks: doc
+                .blocks
+                .into_iter()
+                .map(|b| DocBlockDto {
+                    block_type: b.block_type,
+                    level: b.level,
+                    runs: b
+                        .runs
+                        .into_iter()
+                        .map(|r| DocTextRunDto {
+                            text: r.text,
+                            bold: r.bold,
+                            italic: r.italic,
+                            underline: r.underline,
+                            strikethrough: r.strikethrough,
+                            font_size_pt: r.font_size_pt,
+                        })
+                        .collect(),
+                    table_rows: b.table_rows,
+                    image_bytes: b.image_bytes,
+                })
+                .collect(),
+            sheets: doc
+                .sheets
+                .into_iter()
+                .map(|s| SpreadsheetSheetDto {
+                    name: s.name,
+                    rows: s.rows,
+                    truncated: s.truncated,
+                })
+                .collect(),
+        })
+        .map_err(|e| e.to_string())
+}
+
+pub fn render_vault_pdf_page_in_memory(
+    item_id: String,
+    page_index: u32,
+    scale: f32,
+) -> Result<Vec<u8>, String> {
+    manager()
+        .render_item_pdf_page_in_memory(&item_id, page_index, scale)
         .map(|mut z| std::mem::take(&mut *z))
         .map_err(|e| e.to_string())
 }

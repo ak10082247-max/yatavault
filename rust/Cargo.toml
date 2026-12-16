@@ -30,6 +30,18 @@ uuid = { version = "1.11", features = ["v4"] }
 # Flutter Rust Bridge FFI runtime
 flutter_rust_bridge = "=2.13.0"
 
+# Offline, zero-unsafe, MIT/Apache-2.0 document engines from ArtCraft (storytold/craft-libs)
+# and Hayro (pure-Rust PDF renderer used by PdfCraft) for strictly in-memory viewing.
+craft-docx = { git = "https://github.com/storytold/craft-libs", rev = "46f9f8ef163e6b296c392cfd5a87259538856e41" }
+craft-wordmodel = { git = "https://github.com/storytold/craft-libs", rev = "46f9f8ef163e6b296c392cfd5a87259538856e41" }
+craft-rtf = { git = "https://github.com/storytold/craft-libs", rev = "46f9f8ef163e6b296c392cfd5a87259538856e41" }
+craft-xlsx = { git = "https://github.com/storytold/craft-libs", rev = "46f9f8ef163e6b296c392cfd5a87259538856e41" }
+craft-pptx = { git = "https://github.com/storytold/craft-libs", rev = "46f9f8ef163e6b296c392cfd5a87259538856e41" }
+hayro = { version = "0.7", default-features = false }
+hayro-interpret = { version = "0.7", default-features = false, features = ["embed-fonts", "embed-cmaps"] }
+hayro-syntax = { version = "0.7", default-features = false, features = ["std"] }
+png = "0.17"
+
 [dev-dependencies]
 tempfile = "3.14"
 

@@ -933,10 +933,27 @@ class _VaultHomeScreenState extends ConsumerState<VaultHomeScreen> {
     if (<String>{'.mp4', '.mov', '.mkv', '.webm'}.contains(ext)) {
       return ('video/${ext.replaceFirst('.', '')}', VaultItemCategory.video);
     }
-    if (<String>{'.md', '.txt', '.json', '.csv'}.contains(ext)) {
+    if (<String>{'.md', '.txt', '.json', '.csv', '.log', '.xml', '.yaml', '.yml'}
+        .contains(ext)) {
       return ('text/plain', VaultItemCategory.note);
     }
-    return ('application/octet-stream', VaultItemCategory.document);
+    return switch (ext) {
+      '.docx' => (
+          'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          VaultItemCategory.document,
+        ),
+      '.rtf' => ('application/rtf', VaultItemCategory.document),
+      '.xlsx' || '.xlsm' => (
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          VaultItemCategory.document,
+        ),
+      '.pptx' => (
+          'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+          VaultItemCategory.document,
+        ),
+      '.pdf' => ('application/pdf', VaultItemCategory.document),
+      _ => ('application/octet-stream', VaultItemCategory.document),
+    };
   }
 }
 

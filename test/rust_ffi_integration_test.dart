@@ -68,6 +68,21 @@ void main() {
         final decrypted = await bridge.readVaultItemInMemory(meta.id);
         expect(utf8.decode(decrypted), utf8.decode(payload));
 
+        // Encrypt an RTF document and verify ArtCraft craft-rtf renders it strictly in RAM
+        final rtfMeta = await bridge.putVaultItem(
+          originalFilename: 'briefing.rtf',
+          mimeType: 'application/rtf',
+          category: VaultItemCategory.document,
+          plaintextBytes: Uint8List.fromList(
+            utf8.encode(r'{\rtf1\ansi\pard\outlinelevel0 Airgap {\b Verified}\par}'),
+          ),
+        );
+        final renderedRtf = await bridge.renderVaultDocumentInMemory(rtfMeta.id);
+        expect(renderedRtf.kind, 'word');
+        expect(renderedRtf.engine, contains('craft-rtf'));
+        expect(renderedRtf.blocks, isNotEmpty);
+        await bridge.deleteVaultItem(rtfMeta.id);
+
         // Verify Session PIN via Rust Argon2id + constant-time eq
         expect(await bridge.verifySessionPin('482910'), isTrue);
         expect(await bridge.verifySessionPin('000000'), isFalse);

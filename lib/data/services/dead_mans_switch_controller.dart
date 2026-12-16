@@ -474,6 +474,44 @@ class VaultController extends Notifier<VaultAppState> {
     }
   }
 
+  /// Decrypts and parses `.docx`, `.rtf`, `.xlsx`, `.pptx`, or `.pdf` strictly
+  /// inside volatile RAM using ArtCraft `craft-libs` and `hayro`.
+  /// All returned embedded/rendered image buffers are registered with
+  /// [VolatileMemoryRegistry] for deterministic zeroization on close/lock.
+  Future<RenderedDocument?> renderDocumentInMemory(String itemId) async {
+    try {
+      final doc = await _bridge.renderVaultDocumentInMemory(itemId);
+      for (final block in doc.blocks) {
+        if (block.imageBytes != null) {
+          VolatileMemoryRegistry.instance.register(block.imageBytes!);
+        }
+      }
+      return doc;
+    } catch (e) {
+      state = state.copyWith(errorMessage: 'Document render failed: $e');
+      return null;
+    }
+  }
+
+  /// Decrypts and renders a single 0-based PDF page to in-memory PNG bytes.
+  Future<Uint8List?> renderPdfPageInMemory({
+    required String itemId,
+    required int pageIndex,
+    double scale = 1.5,
+  }) async {
+    try {
+      final bytes = await _bridge.renderVaultPdfPageInMemory(
+        itemId: itemId,
+        pageIndex: pageIndex,
+        scale: scale,
+      );
+      return VolatileMemoryRegistry.instance.register(bytes);
+    } catch (e) {
+      state = state.copyWith(errorMessage: 'PDF page render failed: $e');
+      return null;
+    }
+  }
+
   Future<void> deleteItem(String itemId) async {
     try {
       await _bridge.deleteVaultItem(itemId);

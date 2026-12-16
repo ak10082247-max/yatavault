@@ -11,11 +11,18 @@ import 'package:yatavault/ui/screens/note_editor_screen.dart';
 
 /// On-the-fly in-memory viewer for decrypted vault files.
 ///
-/// Never writes decrypted bytes to temporary files or OS caches.
-/// Deterministically zero-fills the Dart `Uint8List` buffer via
-/// [VolatileMemoryRegistry] and evicts decoded bitmaps on disposal,
-/// app backgrounding (`inactive`/`paused`/`hidden`/`detached`), or any
-/// state transition away from `ACTIVE_UNLOCKED`.
+/// Supports:
+/// - Plain text / Markdown / JSON / CSV notes (with inline editing)
+/// - Photos & images (`Image.memory`)
+/// - `.docx` & `.rtf` rich documents (ArtCraft `craft-docx` / `craft-rtf`, RAM-only)
+/// - `.xlsx` & `.xlsm` spreadsheets (ArtCraft `craft-xlsx`, RAM-only)
+/// - `.pptx` presentations (ArtCraft `craft-pptx`, RAM-only)
+/// - `.pdf` documents (ArtCraft / Hayro pure-Rust page rasterizer, RAM-only)
+///
+/// Never writes decrypted bytes to temporary files or launches external OS apps.
+/// Deterministically zero-fills every `Uint8List` buffer via [VolatileMemoryRegistry]
+/// and evicts Flutter's decoded `imageCache` on page flip, disposal, app
+/// backgrounding, or any transition away from `ACTIVE_UNLOCKED`.
 class SecureViewerScreen extends ConsumerStatefulWidget {
   const SecureViewerScreen({super.key, required this.item});
 
@@ -28,6 +35,12 @@ class SecureViewerScreen extends ConsumerStatefulWidget {
 class _SecureViewerScreenState extends ConsumerState<SecureViewerScreen>
     with WidgetsBindingObserver {
   Uint8List? _plaintextBuffer;
+  RenderedDocument? _renderedDoc;
+  Uint8List? _activePdfPagePng;
+  int _activePdfPageIndex = 0;
+  double _pdfScale = 1.5;
+  bool _loadingPdfPage = false;
+  int _activeSheetIndex = 0;
   bool _loading = true;
   String? _error;
 
@@ -44,11 +57,25 @@ class _SecureViewerScreenState extends ConsumerState<SecureViewerScreen>
         state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden ||
         state == AppLifecycleState.detached) {
-      _zeroBuffer();
+      _zeroAllBuffers();
       if (mounted && Navigator.of(context).canPop()) {
         Navigator.of(context).pop();
       }
     }
+  }
+
+  bool get _isRichOfficeOrPdf {
+    final lower = widget.item.originalFilename.toLowerCase();
+    final mime = widget.item.mimeType.toLowerCase();
+    return lower.endsWith('.docx') ||
+        lower.endsWith('.rtf') ||
+        lower.endsWith('.xlsx') ||
+        lower.endsWith('.xlsm') ||
+        lower.endsWith('.pptx') ||
+        lower.endsWith('.pdf') ||
+        mime == 'application/pdf' ||
+        mime == 'application/rtf' ||
+        mime.contains('officedocument');
   }
 
   Future<void> _decryptIntoRam() async {
@@ -56,9 +83,32 @@ class _SecureViewerScreenState extends ConsumerState<SecureViewerScreen>
       _loading = true;
       _error = null;
     });
-    final bytes = await ref
-        .read(vaultControllerProvider.notifier)
-        .decryptItemInMemory(widget.item.id);
+
+    final controller = ref.read(vaultControllerProvider.notifier);
+
+    if (_isRichOfficeOrPdf) {
+      final doc = await controller.renderDocumentInMemory(widget.item.id);
+      if (!mounted) {
+        _zeroRenderedDoc(doc);
+        return;
+      }
+      if (doc != null && doc.kind != 'unsupported') {
+        Uint8List? firstPdfPng;
+        if (doc.kind == 'pdf' && doc.blocks.isNotEmpty) {
+          firstPdfPng = doc.blocks.first.imageBytes;
+        }
+        setState(() {
+          _renderedDoc = doc;
+          _activePdfPagePng = firstPdfPng;
+          _activePdfPageIndex = 0;
+          _activeSheetIndex = 0;
+          _loading = false;
+        });
+        return;
+      }
+    }
+
+    final bytes = await controller.decryptItemInMemory(widget.item.id);
     if (!mounted) {
       VolatileMemoryRegistry.instance.releaseAndZero(bytes);
       return;
@@ -72,15 +122,60 @@ class _SecureViewerScreenState extends ConsumerState<SecureViewerScreen>
     });
   }
 
-  void _zeroBuffer() {
+  Future<void> _loadPdfPage(int pageIndex, {double? scale}) async {
+    final doc = _renderedDoc;
+    if (doc == null || doc.kind != 'pdf' || _loadingPdfPage) return;
+    if (pageIndex < 0 || pageIndex >= doc.pageCount) return;
+
+    final nextScale = scale ?? _pdfScale;
+    setState(() => _loadingPdfPage = true);
+
+    final previous = _activePdfPagePng;
+    final png = await ref
+        .read(vaultControllerProvider.notifier)
+        .renderPdfPageInMemory(
+          itemId: widget.item.id,
+          pageIndex: pageIndex,
+          scale: nextScale,
+        );
+
+    if (!mounted) {
+      VolatileMemoryRegistry.instance.releaseAndZero(png);
+      return;
+    }
+    if (previous != null && !identical(previous, png)) {
+      VolatileMemoryRegistry.instance.releaseAndZero(previous);
+    }
+    setState(() {
+      _activePdfPagePng = png;
+      _activePdfPageIndex = pageIndex;
+      _pdfScale = nextScale;
+      _loadingPdfPage = false;
+    });
+  }
+
+  void _zeroRenderedDoc(RenderedDocument? doc) {
+    if (doc == null) return;
+    for (final b in doc.blocks) {
+      if (b.imageBytes != null) {
+        VolatileMemoryRegistry.instance.releaseAndZero(b.imageBytes);
+      }
+    }
+  }
+
+  void _zeroAllBuffers() {
     VolatileMemoryRegistry.instance.releaseAndZero(_plaintextBuffer);
     _plaintextBuffer = null;
+    VolatileMemoryRegistry.instance.releaseAndZero(_activePdfPagePng);
+    _activePdfPagePng = null;
+    _zeroRenderedDoc(_renderedDoc);
+    _renderedDoc = null;
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _zeroBuffer();
+    _zeroAllBuffers();
     super.dispose();
   }
 
@@ -90,13 +185,17 @@ class _SecureViewerScreenState extends ConsumerState<SecureViewerScreen>
       vaultControllerProvider.select((s) => s.lockState),
       (_, nextState) {
         if (nextState != VaultLockState.activeUnlocked) {
-          _zeroBuffer();
+          _zeroAllBuffers();
           if (mounted && Navigator.of(context).canPop()) {
             Navigator.of(context).pop();
           }
         }
       },
     );
+
+    final engineBadge = _renderedDoc != null
+        ? 'AIR-GAPPED RAM RENDER | ${_renderedDoc!.engine}'
+        : 'RAM-ONLY DECRYPTION | ZERO DISK CACHE';
 
     return Scaffold(
       appBar: AppBar(
@@ -108,7 +207,8 @@ class _SecureViewerScreenState extends ConsumerState<SecureViewerScreen>
               tooltip: 'Edit Note',
               icon: const Icon(Icons.edit_note_rounded),
               onPressed: () async {
-                final text = utf8.decode(_plaintextBuffer!, allowMalformed: true);
+                final text =
+                    utf8.decode(_plaintextBuffer!, allowMalformed: true);
                 final updated = await Navigator.of(context).push<bool>(
                   MaterialPageRoute<bool>(
                     builder: (_) => NoteEditorScreen(
@@ -118,7 +218,7 @@ class _SecureViewerScreenState extends ConsumerState<SecureViewerScreen>
                   ),
                 );
                 if (updated == true && mounted) {
-                  _zeroBuffer();
+                  _zeroAllBuffers();
                   await _decryptIntoRam();
                 }
               },
@@ -135,13 +235,13 @@ class _SecureViewerScreenState extends ConsumerState<SecureViewerScreen>
               spacing: 12,
               runSpacing: 6,
               children: <Widget>[
-                const Text(
-                  'RAM-ONLY DECRYPTION | ZERO DISK CACHE',
-                  style: TextStyle(
+                Text(
+                  engineBadge,
+                  style: const TextStyle(
                     color: YataColors.statusUnlocked,
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
-                    letterSpacing: 0.6,
+                    letterSpacing: 0.5,
                   ),
                 ),
                 Text(
@@ -173,19 +273,35 @@ class _SecureViewerScreenState extends ConsumerState<SecureViewerScreen>
     if (_loading) {
       return const Center(child: CircularProgressIndicator());
     }
-    if (_error != null || _plaintextBuffer == null) {
+    if (_error != null) {
       return Center(
         child: Text(
-          _error ?? 'Unavailable',
+          _error!,
           style: const TextStyle(color: YataColors.statusColdLock),
         ),
       );
+    }
+
+    if (_renderedDoc != null) {
+      return switch (_renderedDoc!.kind) {
+        'word' => _buildRichDocumentView(_renderedDoc!),
+        'presentation' => _buildRichDocumentView(_renderedDoc!),
+        'spreadsheet' => _buildSpreadsheetView(_renderedDoc!),
+        'pdf' => _buildPdfView(_renderedDoc!),
+        _ => _buildFallbackBinaryView(),
+      };
+    }
+
+    if (_plaintextBuffer == null) {
+      return const Center(child: Text('Unavailable'));
     }
 
     final bytes = _plaintextBuffer!;
     if (widget.item.category == VaultItemCategory.photo ||
         widget.item.mimeType.startsWith('image/')) {
       return InteractiveViewer(
+        minScale: 0.5,
+        maxScale: 5.0,
         child: Center(
           child: Image.memory(
             bytes,
@@ -217,6 +333,377 @@ class _SecureViewerScreenState extends ConsumerState<SecureViewerScreen>
       );
     }
 
+    return _buildFallbackBinaryView();
+  }
+
+  Widget _buildRichDocumentView(RenderedDocument doc) {
+    if (doc.blocks.isEmpty) {
+      return const Center(
+        child: Text(
+          'Document parsed cleanly in RAM, but contains no visible blocks.',
+          style: TextStyle(color: YataColors.textSecondary),
+        ),
+      );
+    }
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 820),
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(24),
+            decoration: BoxDecoration(
+              color: YataColors.bgSurface,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: YataColors.borderSubtle),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: doc.blocks.map(_buildDocBlock).toList(),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDocBlock(DocBlock block) {
+    if (block.blockType == 'slide_header') {
+      return Container(
+        width: double.infinity,
+        margin: const EdgeInsets.only(top: 18, bottom: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: YataColors.bgElevated,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: YataColors.accentPrimary.withValues(alpha: 0.4)),
+        ),
+        child: Text(
+          block.runs.map((r) => r.text).join(),
+          style: const TextStyle(
+            color: YataColors.accentPrimary,
+            fontSize: 15,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      );
+    }
+
+    if (block.blockType == 'image' && block.imageBytes != null) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(8),
+          child: Image.memory(
+            block.imageBytes!,
+            fit: BoxFit.contain,
+            errorBuilder: (_, __, ___) => const Text(
+              '[Embedded image format not displayable]',
+              style: TextStyle(color: YataColors.textMuted, fontSize: 12),
+            ),
+          ),
+        ),
+      );
+    }
+
+    if (block.blockType == 'table' && block.tableRows.isNotEmpty) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Table(
+            defaultColumnWidth: const IntrinsicColumnWidth(),
+            border: TableBorder.all(color: YataColors.borderStrong, width: 0.8),
+            children: block.tableRows.asMap().entries.map((entry) {
+              final isHeader = entry.key == 0;
+              final row = entry.value;
+              return TableRow(
+                decoration: BoxDecoration(
+                  color: isHeader ? YataColors.bgElevated : Colors.transparent,
+                ),
+                children: row.map((cell) {
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 7,
+                    ),
+                    child: SelectableText(
+                      cell,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight:
+                            isHeader ? FontWeight.w700 : FontWeight.w400,
+                        color: YataColors.textPrimary,
+                      ),
+                    ),
+                  );
+                }).toList(),
+              );
+            }).toList(),
+          ),
+        ),
+      );
+    }
+
+    final isHeading = block.blockType == 'heading';
+    final isList = block.blockType == 'list_item';
+    final baseFontSize = isHeading
+        ? switch (block.level) {
+            1 => 22.0,
+            2 => 19.0,
+            3 => 16.5,
+            _ => 15.0,
+          }
+        : 14.5;
+
+    final spans = block.runs.map((run) {
+      final decorations = <TextDecoration>[
+        if (run.underline) TextDecoration.underline,
+        if (run.strikethrough) TextDecoration.lineThrough,
+      ];
+      return TextSpan(
+        text: run.text,
+        style: TextStyle(
+          fontSize: run.fontSizePt > 6.0 && !isHeading
+              ? run.fontSizePt.clamp(11.0, 26.0)
+              : baseFontSize,
+          fontWeight:
+              (isHeading || run.bold) ? FontWeight.w700 : FontWeight.w400,
+          fontStyle: run.italic ? FontStyle.italic : FontStyle.normal,
+          decoration: TextDecoration.combine(decorations),
+          color: isHeading ? YataColors.textPrimary : YataColors.textPrimary,
+          height: 1.55,
+        ),
+      );
+    }).toList();
+
+    return Padding(
+      padding: EdgeInsets.only(
+        top: isHeading ? 14 : 4,
+        bottom: isHeading ? 6 : 6,
+        left: isList ? (14.0 + block.level * 12.0) : 0,
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          if (isList)
+            const Padding(
+              padding: EdgeInsets.only(right: 8, top: 2),
+              child: Text(
+                '-',
+                style: TextStyle(
+                  color: YataColors.accentPrimary,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          Expanded(
+            child: SelectableText.rich(
+              TextSpan(children: spans),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSpreadsheetView(RenderedDocument doc) {
+    if (doc.sheets.isEmpty) {
+      return const Center(
+        child: Text(
+          'Workbook contains no readable worksheets.',
+          style: TextStyle(color: YataColors.textSecondary),
+        ),
+      );
+    }
+
+    final safeIdx = _activeSheetIndex.clamp(0, doc.sheets.length - 1);
+    final sheet = doc.sheets[safeIdx];
+
+    return Column(
+      children: <Widget>[
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          color: YataColors.bgElevated,
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: <Widget>[
+                for (var i = 0; i < doc.sheets.length; i++)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: ChoiceChip(
+                      label: Text(doc.sheets[i].name),
+                      selected: i == safeIdx,
+                      onSelected: (_) => setState(() => _activeSheetIndex = i),
+                    ),
+                  ),
+                if (sheet.truncated)
+                  const Padding(
+                    padding: EdgeInsets.only(left: 8),
+                    child: Text(
+                      'Showing first 400 rows in RAM',
+                      style: TextStyle(
+                        color: YataColors.statusGrace,
+                        fontSize: 11.5,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        Expanded(
+          child: sheet.rows.isEmpty
+              ? const Center(child: Text('Worksheet is empty.'))
+              : SingleChildScrollView(
+                  padding: const EdgeInsets.all(14),
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Table(
+                      defaultColumnWidth: const IntrinsicColumnWidth(),
+                      border: TableBorder.all(
+                        color: YataColors.borderSubtle,
+                        width: 0.8,
+                      ),
+                      children: sheet.rows.asMap().entries.map((entry) {
+                        final isHeader = entry.key == 0;
+                        return TableRow(
+                          decoration: BoxDecoration(
+                            color: isHeader
+                                ? YataColors.bgElevated
+                                : (entry.key.isOdd
+                                    ? YataColors.bgSurface
+                                    : YataColors.bgVoid),
+                          ),
+                          children: entry.value.map((cell) {
+                            return Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 6,
+                              ),
+                              child: SelectableText(
+                                cell,
+                                style: TextStyle(
+                                  fontFamily: 'monospace',
+                                  fontSize: 12.5,
+                                  fontWeight: isHeader
+                                      ? FontWeight.w700
+                                      : FontWeight.w400,
+                                ),
+                              ),
+                            );
+                          }).toList(),
+                        );
+                      }).toList(),
+                    ),
+                  ),
+                ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildPdfView(RenderedDocument doc) {
+    return Column(
+      children: <Widget>[
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          color: YataColors.bgElevated,
+          child: Wrap(
+            spacing: 10,
+            runSpacing: 6,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: <Widget>[
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  IconButton(
+                    tooltip: 'Previous Page',
+                    onPressed: _activePdfPageIndex > 0 && !_loadingPdfPage
+                        ? () => _loadPdfPage(_activePdfPageIndex - 1)
+                        : null,
+                    icon: const Icon(Icons.chevron_left_rounded),
+                  ),
+                  Text(
+                    'Page ${_activePdfPageIndex + 1} / ${doc.pageCount}',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 13,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Next Page',
+                    onPressed:
+                        _activePdfPageIndex + 1 < doc.pageCount && !_loadingPdfPage
+                            ? () => _loadPdfPage(_activePdfPageIndex + 1)
+                            : null,
+                    icon: const Icon(Icons.chevron_right_rounded),
+                  ),
+                ],
+              ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  IconButton(
+                    tooltip: 'Zoom Out',
+                    onPressed: _pdfScale > 1.0 && !_loadingPdfPage
+                        ? () => _loadPdfPage(
+                              _activePdfPageIndex,
+                              scale: (_pdfScale - 0.5).clamp(1.0, 2.5),
+                            )
+                        : null,
+                    icon: const Icon(Icons.zoom_out_rounded),
+                  ),
+                  Text(
+                    '${(_pdfScale * 100).round()}%',
+                    style: const TextStyle(fontSize: 12.5),
+                  ),
+                  IconButton(
+                    tooltip: 'Zoom In',
+                    onPressed: _pdfScale < 2.5 && !_loadingPdfPage
+                        ? () => _loadPdfPage(
+                              _activePdfPageIndex,
+                              scale: (_pdfScale + 0.5).clamp(1.0, 2.5),
+                            )
+                        : null,
+                    icon: const Icon(Icons.zoom_in_rounded),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: _loadingPdfPage
+              ? const Center(child: CircularProgressIndicator())
+              : _activePdfPagePng == null
+                  ? const Center(child: Text('Unable to render PDF page.'))
+                  : InteractiveViewer(
+                      minScale: 0.5,
+                      maxScale: 4.0,
+                      child: Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Image.memory(
+                            _activePdfPagePng!,
+                            fit: BoxFit.contain,
+                          ),
+                        ),
+                      ),
+                    ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildFallbackBinaryView() {
+    final bytes = _plaintextBuffer ?? Uint8List(0);
     final previewLen = bytes.length.clamp(0, 512);
     final hexDump = StringBuffer();
     for (var i = 0; i < previewLen; i += 16) {
@@ -239,7 +726,7 @@ class _SecureViewerScreenState extends ConsumerState<SecureViewerScreen>
           ),
           const SizedBox(height: 6),
           Text(
-            'MIME: ${widget.item.mimeType} - Decrypted strictly into RAM buffer (never exported to OS temp files).',
+            'MIME: ${widget.item.mimeType} - Decrypted strictly into RAM buffer (never exported to external OS apps).',
             style: const TextStyle(
               color: YataColors.textSecondary,
               fontSize: 12.5,

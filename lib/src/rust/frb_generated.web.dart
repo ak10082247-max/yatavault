@@ -36,6 +36,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   VaultPolicyDto dco_decode_box_autoadd_vault_policy_dto(dynamic raw);
 
   @protected
+  DocBlockDto dco_decode_doc_block_dto(dynamic raw);
+
+  @protected
+  DocTextRunDto dco_decode_doc_text_run_dto(dynamic raw);
+
+  @protected
+  double dco_decode_f_32(dynamic raw);
+
+  @protected
   PlatformInt64 dco_decode_i_64(dynamic raw);
 
   @protected
@@ -45,16 +54,37 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<String> dco_decode_list_String(dynamic raw);
 
   @protected
+  List<DocBlockDto> dco_decode_list_doc_block_dto(dynamic raw);
+
+  @protected
+  List<DocTextRunDto> dco_decode_list_doc_text_run_dto(dynamic raw);
+
+  @protected
+  List<List<String>> dco_decode_list_list_String(dynamic raw);
+
+  @protected
   List<int> dco_decode_list_prim_u_8_loose(dynamic raw);
 
   @protected
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
 
   @protected
+  List<SpreadsheetSheetDto> dco_decode_list_spreadsheet_sheet_dto(dynamic raw);
+
+  @protected
   List<VaultItemMetaDto> dco_decode_list_vault_item_meta_dto(dynamic raw);
 
   @protected
   String? dco_decode_opt_String(dynamic raw);
+
+  @protected
+  Uint8List? dco_decode_opt_list_prim_u_8_strict(dynamic raw);
+
+  @protected
+  RenderedDocumentDto dco_decode_rendered_document_dto(dynamic raw);
+
+  @protected
+  SpreadsheetSheetDto dco_decode_spreadsheet_sheet_dto(dynamic raw);
 
   @protected
   int dco_decode_u_32(dynamic raw);
@@ -94,6 +124,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  DocBlockDto sse_decode_doc_block_dto(SseDeserializer deserializer);
+
+  @protected
+  DocTextRunDto sse_decode_doc_text_run_dto(SseDeserializer deserializer);
+
+  @protected
+  double sse_decode_f_32(SseDeserializer deserializer);
+
+  @protected
   PlatformInt64 sse_decode_i_64(SseDeserializer deserializer);
 
   @protected
@@ -103,10 +142,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<String> sse_decode_list_String(SseDeserializer deserializer);
 
   @protected
+  List<DocBlockDto> sse_decode_list_doc_block_dto(SseDeserializer deserializer);
+
+  @protected
+  List<DocTextRunDto> sse_decode_list_doc_text_run_dto(
+      SseDeserializer deserializer);
+
+  @protected
+  List<List<String>> sse_decode_list_list_String(SseDeserializer deserializer);
+
+  @protected
   List<int> sse_decode_list_prim_u_8_loose(SseDeserializer deserializer);
 
   @protected
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
+
+  @protected
+  List<SpreadsheetSheetDto> sse_decode_list_spreadsheet_sheet_dto(
+      SseDeserializer deserializer);
 
   @protected
   List<VaultItemMetaDto> sse_decode_list_vault_item_meta_dto(
@@ -114,6 +167,17 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   String? sse_decode_opt_String(SseDeserializer deserializer);
+
+  @protected
+  Uint8List? sse_decode_opt_list_prim_u_8_strict(SseDeserializer deserializer);
+
+  @protected
+  RenderedDocumentDto sse_decode_rendered_document_dto(
+      SseDeserializer deserializer);
+
+  @protected
+  SpreadsheetSheetDto sse_decode_spreadsheet_sheet_dto(
+      SseDeserializer deserializer);
 
   @protected
   int sse_decode_u_32(SseDeserializer deserializer);
@@ -158,6 +222,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       VaultPolicyDto self, SseSerializer serializer);
 
   @protected
+  void sse_encode_doc_block_dto(DocBlockDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_doc_text_run_dto(
+      DocTextRunDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_f_32(double self, SseSerializer serializer);
+
+  @protected
   void sse_encode_i_64(PlatformInt64 self, SseSerializer serializer);
 
   @protected
@@ -167,6 +241,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_String(List<String> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_doc_block_dto(
+      List<DocBlockDto> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_doc_text_run_dto(
+      List<DocTextRunDto> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_list_String(
+      List<List<String>> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_prim_u_8_loose(List<int> self, SseSerializer serializer);
 
   @protected
@@ -174,11 +260,27 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       Uint8List self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_spreadsheet_sheet_dto(
+      List<SpreadsheetSheetDto> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_vault_item_meta_dto(
       List<VaultItemMetaDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_String(String? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_list_prim_u_8_strict(
+      Uint8List? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_rendered_document_dto(
+      RenderedDocumentDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_spreadsheet_sheet_dto(
+      SpreadsheetSheetDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_u_32(int self, SseSerializer serializer);

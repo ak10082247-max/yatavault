@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `manager`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`
 
 BleGattSpecDto bleGattSpec() =>
     RustLib.instance.api.crateApiVaultApiBleGattSpec();
@@ -74,6 +74,18 @@ Future<VaultItemMetaDto> putVaultItem(
 
 Future<Uint8List> readVaultItemInMemory({required String itemId}) =>
     RustLib.instance.api.crateApiVaultApiReadVaultItemInMemory(itemId: itemId);
+
+Future<RenderedDocumentDto> renderVaultDocumentInMemory(
+        {required String itemId}) =>
+    RustLib.instance.api
+        .crateApiVaultApiRenderVaultDocumentInMemory(itemId: itemId);
+
+Future<Uint8List> renderVaultPdfPageInMemory(
+        {required String itemId,
+        required int pageIndex,
+        required double scale}) =>
+    RustLib.instance.api.crateApiVaultApiRenderVaultPdfPageInMemory(
+        itemId: itemId, pageIndex: pageIndex, scale: scale);
 
 Future<void> deleteVaultItem({required String itemId}) =>
     RustLib.instance.api.crateApiVaultApiDeleteVaultItem(itemId: itemId);
@@ -205,6 +217,143 @@ class BleHeartbeatDto {
           flags == other.flags &&
           batteryPct == other.batteryPct &&
           rssiHintDbm == other.rssiHintDbm;
+}
+
+class DocBlockDto {
+  final String blockType;
+  final int level;
+  final List<DocTextRunDto> runs;
+  final List<List<String>> tableRows;
+  final Uint8List? imageBytes;
+
+  const DocBlockDto({
+    required this.blockType,
+    required this.level,
+    required this.runs,
+    required this.tableRows,
+    this.imageBytes,
+  });
+
+  @override
+  int get hashCode =>
+      blockType.hashCode ^
+      level.hashCode ^
+      runs.hashCode ^
+      tableRows.hashCode ^
+      imageBytes.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DocBlockDto &&
+          runtimeType == other.runtimeType &&
+          blockType == other.blockType &&
+          level == other.level &&
+          runs == other.runs &&
+          tableRows == other.tableRows &&
+          imageBytes == other.imageBytes;
+}
+
+class DocTextRunDto {
+  final String text;
+  final bool bold;
+  final bool italic;
+  final bool underline;
+  final bool strikethrough;
+  final double fontSizePt;
+
+  const DocTextRunDto({
+    required this.text,
+    required this.bold,
+    required this.italic,
+    required this.underline,
+    required this.strikethrough,
+    required this.fontSizePt,
+  });
+
+  @override
+  int get hashCode =>
+      text.hashCode ^
+      bold.hashCode ^
+      italic.hashCode ^
+      underline.hashCode ^
+      strikethrough.hashCode ^
+      fontSizePt.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DocTextRunDto &&
+          runtimeType == other.runtimeType &&
+          text == other.text &&
+          bold == other.bold &&
+          italic == other.italic &&
+          underline == other.underline &&
+          strikethrough == other.strikethrough &&
+          fontSizePt == other.fontSizePt;
+}
+
+class RenderedDocumentDto {
+  final String kind;
+  final String title;
+  final String engine;
+  final int pageCount;
+  final List<DocBlockDto> blocks;
+  final List<SpreadsheetSheetDto> sheets;
+
+  const RenderedDocumentDto({
+    required this.kind,
+    required this.title,
+    required this.engine,
+    required this.pageCount,
+    required this.blocks,
+    required this.sheets,
+  });
+
+  @override
+  int get hashCode =>
+      kind.hashCode ^
+      title.hashCode ^
+      engine.hashCode ^
+      pageCount.hashCode ^
+      blocks.hashCode ^
+      sheets.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RenderedDocumentDto &&
+          runtimeType == other.runtimeType &&
+          kind == other.kind &&
+          title == other.title &&
+          engine == other.engine &&
+          pageCount == other.pageCount &&
+          blocks == other.blocks &&
+          sheets == other.sheets;
+}
+
+class SpreadsheetSheetDto {
+  final String name;
+  final List<List<String>> rows;
+  final bool truncated;
+
+  const SpreadsheetSheetDto({
+    required this.name,
+    required this.rows,
+    required this.truncated,
+  });
+
+  @override
+  int get hashCode => name.hashCode ^ rows.hashCode ^ truncated.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SpreadsheetSheetDto &&
+          runtimeType == other.runtimeType &&
+          name == other.name &&
+          rows == other.rows &&
+          truncated == other.truncated;
 }
 
 /// Public DTO representing decrypted metadata for one vault item.

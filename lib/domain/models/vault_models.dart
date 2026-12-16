@@ -390,3 +390,75 @@ class BleGattSpecification {
     controlCharUuid: '7a8f0005-4b6c-4e1a-9d2b-596174615631',
   );
 }
+
+/// Styled inline text run produced by Rust ArtCraft document parsers (RAM-only).
+@immutable
+class DocTextRun {
+  const DocTextRun({
+    required this.text,
+    this.bold = false,
+    this.italic = false,
+    this.underline = false,
+    this.strikethrough = false,
+    this.fontSizePt = 0.0,
+  });
+
+  final String text;
+  final bool bold;
+  final bool italic;
+  final bool underline;
+  final bool strikethrough;
+  final double fontSizePt;
+}
+
+/// Structured block for in-memory Word, RTF, Presentation, or PDF rendering.
+@immutable
+class DocBlock {
+  const DocBlock({
+    required this.blockType,
+    this.level = 0,
+    this.runs = const <DocTextRun>[],
+    this.tableRows = const <List<String>>[],
+    this.imageBytes,
+  });
+
+  final String blockType;
+  final int level;
+  final List<DocTextRun> runs;
+  final List<List<String>> tableRows;
+  final Uint8List? imageBytes;
+}
+
+/// Single worksheet grid parsed in memory from `.xlsx` / `.xlsm`.
+@immutable
+class SpreadsheetSheet {
+  const SpreadsheetSheet({
+    required this.name,
+    required this.rows,
+    this.truncated = false,
+  });
+
+  final String name;
+  final List<List<String>> rows;
+  final bool truncated;
+}
+
+/// Complete in-memory rendered document produced by Rust (`craft-libs` & `hayro`).
+@immutable
+class RenderedDocument {
+  const RenderedDocument({
+    required this.kind,
+    required this.title,
+    required this.engine,
+    required this.pageCount,
+    this.blocks = const <DocBlock>[],
+    this.sheets = const <SpreadsheetSheet>[],
+  });
+
+  final String kind;
+  final String title;
+  final String engine;
+  final int pageCount;
+  final List<DocBlock> blocks;
+  final List<SpreadsheetSheet> sheets;
+}

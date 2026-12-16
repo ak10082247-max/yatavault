@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1689734268;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1296927648;
 
 // Section: executor
 
@@ -736,6 +736,79 @@ fn wire__crate__api__vault_api__read_vault_item_in_memory_impl(
         },
     )
 }
+fn wire__crate__api__vault_api__render_vault_document_in_memory_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "render_vault_document_in_memory",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_item_id = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok =
+                        crate::api::vault_api::render_vault_document_in_memory(api_item_id)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__vault_api__render_vault_pdf_page_in_memory_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "render_vault_pdf_page_in_memory",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_item_id = <String>::sse_decode(&mut deserializer);
+            let api_page_index = <u32>::sse_decode(&mut deserializer);
+            let api_scale = <f32>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::vault_api::render_vault_pdf_page_in_memory(
+                        api_item_id,
+                        api_page_index,
+                        api_scale,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__vault_api__unlock_vault_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -1017,6 +1090,51 @@ impl SseDecode for bool {
     }
 }
 
+impl SseDecode for crate::api::vault_api::DocBlockDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_blockType = <String>::sse_decode(deserializer);
+        let mut var_level = <u8>::sse_decode(deserializer);
+        let mut var_runs = <Vec<crate::api::vault_api::DocTextRunDto>>::sse_decode(deserializer);
+        let mut var_tableRows = <Vec<Vec<String>>>::sse_decode(deserializer);
+        let mut var_imageBytes = <Option<Vec<u8>>>::sse_decode(deserializer);
+        return crate::api::vault_api::DocBlockDto {
+            block_type: var_blockType,
+            level: var_level,
+            runs: var_runs,
+            table_rows: var_tableRows,
+            image_bytes: var_imageBytes,
+        };
+    }
+}
+
+impl SseDecode for crate::api::vault_api::DocTextRunDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_text = <String>::sse_decode(deserializer);
+        let mut var_bold = <bool>::sse_decode(deserializer);
+        let mut var_italic = <bool>::sse_decode(deserializer);
+        let mut var_underline = <bool>::sse_decode(deserializer);
+        let mut var_strikethrough = <bool>::sse_decode(deserializer);
+        let mut var_fontSizePt = <f32>::sse_decode(deserializer);
+        return crate::api::vault_api::DocTextRunDto {
+            text: var_text,
+            bold: var_bold,
+            italic: var_italic,
+            underline: var_underline,
+            strikethrough: var_strikethrough,
+            font_size_pt: var_fontSizePt,
+        };
+    }
+}
+
+impl SseDecode for f32 {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        deserializer.cursor.read_f32::<NativeEndian>().unwrap()
+    }
+}
+
 impl SseDecode for i64 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1043,6 +1161,46 @@ impl SseDecode for Vec<String> {
     }
 }
 
+impl SseDecode for Vec<crate::api::vault_api::DocBlockDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::vault_api::DocBlockDto>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::vault_api::DocTextRunDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::vault_api::DocTextRunDto>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<Vec<String>> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<Vec<String>>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<u8> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1050,6 +1208,20 @@ impl SseDecode for Vec<u8> {
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ {
             ans_.push(<u8>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::vault_api::SpreadsheetSheetDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::vault_api::SpreadsheetSheetDto>::sse_decode(
+                deserializer,
+            ));
         }
         return ans_;
     }
@@ -1077,6 +1249,52 @@ impl SseDecode for Option<String> {
         } else {
             return None;
         }
+    }
+}
+
+impl SseDecode for Option<Vec<u8>> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<Vec<u8>>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for crate::api::vault_api::RenderedDocumentDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_kind = <String>::sse_decode(deserializer);
+        let mut var_title = <String>::sse_decode(deserializer);
+        let mut var_engine = <String>::sse_decode(deserializer);
+        let mut var_pageCount = <u32>::sse_decode(deserializer);
+        let mut var_blocks = <Vec<crate::api::vault_api::DocBlockDto>>::sse_decode(deserializer);
+        let mut var_sheets =
+            <Vec<crate::api::vault_api::SpreadsheetSheetDto>>::sse_decode(deserializer);
+        return crate::api::vault_api::RenderedDocumentDto {
+            kind: var_kind,
+            title: var_title,
+            engine: var_engine,
+            page_count: var_pageCount,
+            blocks: var_blocks,
+            sheets: var_sheets,
+        };
+    }
+}
+
+impl SseDecode for crate::api::vault_api::SpreadsheetSheetDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_name = <String>::sse_decode(deserializer);
+        let mut var_rows = <Vec<Vec<String>>>::sse_decode(deserializer);
+        let mut var_truncated = <bool>::sse_decode(deserializer);
+        return crate::api::vault_api::SpreadsheetSheetDto {
+            name: var_name,
+            rows: var_rows,
+            truncated: var_truncated,
+        };
     }
 }
 
@@ -1227,15 +1445,27 @@ fn pde_ffi_dispatcher_primary_impl(
             rust_vec_len,
             data_len,
         ),
-        22 => wire__crate__api__vault_api__unlock_vault_impl(port, ptr, rust_vec_len, data_len),
-        23 => wire__crate__api__vault_api__unpair_ble_token_impl(port, ptr, rust_vec_len, data_len),
-        24 => {
+        22 => wire__crate__api__vault_api__render_vault_document_in_memory_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        23 => wire__crate__api__vault_api__render_vault_pdf_page_in_memory_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        24 => wire__crate__api__vault_api__unlock_vault_impl(port, ptr, rust_vec_len, data_len),
+        25 => wire__crate__api__vault_api__unpair_ble_token_impl(port, ptr, rust_vec_len, data_len),
+        26 => {
             wire__crate__api__vault_api__update_session_pin_impl(port, ptr, rust_vec_len, data_len)
         }
-        25 => {
+        27 => {
             wire__crate__api__vault_api__update_vault_policy_impl(port, ptr, rust_vec_len, data_len)
         }
-        28 => {
+        30 => {
             wire__crate__api__vault_api__verify_session_pin_impl(port, ptr, rust_vec_len, data_len)
         }
         _ => unreachable!(),
@@ -1279,10 +1509,10 @@ fn pde_ffi_dispatcher_sync_impl(
         14 => wire__crate__api__vault_api__get_vault_status_impl(ptr, rust_vec_len, data_len),
         17 => wire__crate__api__vault_api__list_vault_items_impl(ptr, rust_vec_len, data_len),
         18 => wire__crate__api__vault_api__lock_vault_impl(ptr, rust_vec_len, data_len),
-        26 => {
+        28 => {
             wire__crate__api__vault_api__validate_bip39_mnemonic_impl(ptr, rust_vec_len, data_len)
         }
-        27 => wire__crate__api__vault_api__vault_exists_impl(ptr, rust_vec_len, data_len),
+        29 => wire__crate__api__vault_api__vault_exists_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -1334,6 +1564,102 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::vault_api::BleHeartbeatDto>
     for crate::api::vault_api::BleHeartbeatDto
 {
     fn into_into_dart(self) -> crate::api::vault_api::BleHeartbeatDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::vault_api::DocBlockDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.block_type.into_into_dart().into_dart(),
+            self.level.into_into_dart().into_dart(),
+            self.runs.into_into_dart().into_dart(),
+            self.table_rows.into_into_dart().into_dart(),
+            self.image_bytes.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::vault_api::DocBlockDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::vault_api::DocBlockDto>
+    for crate::api::vault_api::DocBlockDto
+{
+    fn into_into_dart(self) -> crate::api::vault_api::DocBlockDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::vault_api::DocTextRunDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.text.into_into_dart().into_dart(),
+            self.bold.into_into_dart().into_dart(),
+            self.italic.into_into_dart().into_dart(),
+            self.underline.into_into_dart().into_dart(),
+            self.strikethrough.into_into_dart().into_dart(),
+            self.font_size_pt.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::vault_api::DocTextRunDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::vault_api::DocTextRunDto>
+    for crate::api::vault_api::DocTextRunDto
+{
+    fn into_into_dart(self) -> crate::api::vault_api::DocTextRunDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::vault_api::RenderedDocumentDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.kind.into_into_dart().into_dart(),
+            self.title.into_into_dart().into_dart(),
+            self.engine.into_into_dart().into_dart(),
+            self.page_count.into_into_dart().into_dart(),
+            self.blocks.into_into_dart().into_dart(),
+            self.sheets.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::vault_api::RenderedDocumentDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::vault_api::RenderedDocumentDto>
+    for crate::api::vault_api::RenderedDocumentDto
+{
+    fn into_into_dart(self) -> crate::api::vault_api::RenderedDocumentDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::vault_api::SpreadsheetSheetDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.name.into_into_dart().into_dart(),
+            self.rows.into_into_dart().into_dart(),
+            self.truncated.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::vault_api::SpreadsheetSheetDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::vault_api::SpreadsheetSheetDto>
+    for crate::api::vault_api::SpreadsheetSheetDto
+{
+    fn into_into_dart(self) -> crate::api::vault_api::SpreadsheetSheetDto {
         self
     }
 }
@@ -1461,6 +1787,36 @@ impl SseEncode for bool {
     }
 }
 
+impl SseEncode for crate::api::vault_api::DocBlockDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.block_type, serializer);
+        <u8>::sse_encode(self.level, serializer);
+        <Vec<crate::api::vault_api::DocTextRunDto>>::sse_encode(self.runs, serializer);
+        <Vec<Vec<String>>>::sse_encode(self.table_rows, serializer);
+        <Option<Vec<u8>>>::sse_encode(self.image_bytes, serializer);
+    }
+}
+
+impl SseEncode for crate::api::vault_api::DocTextRunDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.text, serializer);
+        <bool>::sse_encode(self.bold, serializer);
+        <bool>::sse_encode(self.italic, serializer);
+        <bool>::sse_encode(self.underline, serializer);
+        <bool>::sse_encode(self.strikethrough, serializer);
+        <f32>::sse_encode(self.font_size_pt, serializer);
+    }
+}
+
+impl SseEncode for f32 {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        serializer.cursor.write_f32::<NativeEndian>(self).unwrap();
+    }
+}
+
 impl SseEncode for i64 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -1485,12 +1841,52 @@ impl SseEncode for Vec<String> {
     }
 }
 
+impl SseEncode for Vec<crate::api::vault_api::DocBlockDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::vault_api::DocBlockDto>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::vault_api::DocTextRunDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::vault_api::DocTextRunDto>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<Vec<String>> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <Vec<String>>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<u8> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <u8>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::vault_api::SpreadsheetSheetDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::vault_api::SpreadsheetSheetDto>::sse_encode(item, serializer);
         }
     }
 }
@@ -1512,6 +1908,37 @@ impl SseEncode for Option<String> {
         if let Some(value) = self {
             <String>::sse_encode(value, serializer);
         }
+    }
+}
+
+impl SseEncode for Option<Vec<u8>> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <Vec<u8>>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for crate::api::vault_api::RenderedDocumentDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.kind, serializer);
+        <String>::sse_encode(self.title, serializer);
+        <String>::sse_encode(self.engine, serializer);
+        <u32>::sse_encode(self.page_count, serializer);
+        <Vec<crate::api::vault_api::DocBlockDto>>::sse_encode(self.blocks, serializer);
+        <Vec<crate::api::vault_api::SpreadsheetSheetDto>>::sse_encode(self.sheets, serializer);
+    }
+}
+
+impl SseEncode for crate::api::vault_api::SpreadsheetSheetDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.name, serializer);
+        <Vec<Vec<String>>>::sse_encode(self.rows, serializer);
+        <bool>::sse_encode(self.truncated, serializer);
     }
 }
 

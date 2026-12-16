@@ -70,7 +70,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -1689734268;
+  int get rustContentHash => -1296927648;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -147,6 +147,12 @@ abstract class RustLibApi extends BaseApi {
 
   Future<Uint8List> crateApiVaultApiReadVaultItemInMemory(
       {required String itemId});
+
+  Future<RenderedDocumentDto> crateApiVaultApiRenderVaultDocumentInMemory(
+      {required String itemId});
+
+  Future<Uint8List> crateApiVaultApiRenderVaultPdfPageInMemory(
+      {required String itemId, required int pageIndex, required double scale});
 
   Future<VaultStatusDto> crateApiVaultApiUnlockVault(
       {required String vaultDir, required String mnemonic});
@@ -741,6 +747,60 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<RenderedDocumentDto> crateApiVaultApiRenderVaultDocumentInMemory(
+      {required String itemId}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_String(itemId, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 22, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_rendered_document_dto,
+        decodeErrorData: sse_decode_String,
+      ),
+      constMeta: kCrateApiVaultApiRenderVaultDocumentInMemoryConstMeta,
+      argValues: [itemId],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiVaultApiRenderVaultDocumentInMemoryConstMeta =>
+      const TaskConstMeta(
+        debugName: "render_vault_document_in_memory",
+        argNames: ["itemId"],
+      );
+
+  @override
+  Future<Uint8List> crateApiVaultApiRenderVaultPdfPageInMemory(
+      {required String itemId, required int pageIndex, required double scale}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_String(itemId, serializer);
+        sse_encode_u_32(pageIndex, serializer);
+        sse_encode_f_32(scale, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 23, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_list_prim_u_8_strict,
+        decodeErrorData: sse_decode_String,
+      ),
+      constMeta: kCrateApiVaultApiRenderVaultPdfPageInMemoryConstMeta,
+      argValues: [itemId, pageIndex, scale],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiVaultApiRenderVaultPdfPageInMemoryConstMeta =>
+      const TaskConstMeta(
+        debugName: "render_vault_pdf_page_in_memory",
+        argNames: ["itemId", "pageIndex", "scale"],
+      );
+
+  @override
   Future<VaultStatusDto> crateApiVaultApiUnlockVault(
       {required String vaultDir, required String mnemonic}) {
     return handler.executeNormal(NormalTask(
@@ -749,7 +809,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(vaultDir, serializer);
         sse_encode_String(mnemonic, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 22, port: port_);
+            funcId: 24, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_vault_status_dto,
@@ -773,7 +833,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 23, port: port_);
+            funcId: 25, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -798,7 +858,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(newPin, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 24, port: port_);
+            funcId: 26, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -824,7 +884,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_box_autoadd_vault_policy_dto(policy, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 25, port: port_);
+            funcId: 27, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_vault_policy_dto,
@@ -848,7 +908,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(phrase, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 26)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 28)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_bool,
@@ -872,7 +932,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(vaultDir, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 27)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 29)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_bool,
@@ -897,7 +957,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(pin, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 28, port: port_);
+            funcId: 30, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_bool,
@@ -964,6 +1024,43 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  DocBlockDto dco_decode_doc_block_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    return DocBlockDto(
+      blockType: dco_decode_String(arr[0]),
+      level: dco_decode_u_8(arr[1]),
+      runs: dco_decode_list_doc_text_run_dto(arr[2]),
+      tableRows: dco_decode_list_list_String(arr[3]),
+      imageBytes: dco_decode_opt_list_prim_u_8_strict(arr[4]),
+    );
+  }
+
+  @protected
+  DocTextRunDto dco_decode_doc_text_run_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    return DocTextRunDto(
+      text: dco_decode_String(arr[0]),
+      bold: dco_decode_bool(arr[1]),
+      italic: dco_decode_bool(arr[2]),
+      underline: dco_decode_bool(arr[3]),
+      strikethrough: dco_decode_bool(arr[4]),
+      fontSizePt: dco_decode_f_32(arr[5]),
+    );
+  }
+
+  @protected
+  double dco_decode_f_32(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as double;
+  }
+
+  @protected
   PlatformInt64 dco_decode_i_64(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dcoDecodeI64(raw);
@@ -982,6 +1079,24 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<DocBlockDto> dco_decode_list_doc_block_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_doc_block_dto).toList();
+  }
+
+  @protected
+  List<DocTextRunDto> dco_decode_list_doc_text_run_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_doc_text_run_dto).toList();
+  }
+
+  @protected
+  List<List<String>> dco_decode_list_list_String(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_list_String).toList();
+  }
+
+  @protected
   List<int> dco_decode_list_prim_u_8_loose(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as List<int>;
@@ -994,6 +1109,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<SpreadsheetSheetDto> dco_decode_list_spreadsheet_sheet_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>)
+        .map(dco_decode_spreadsheet_sheet_dto)
+        .toList();
+  }
+
+  @protected
   List<VaultItemMetaDto> dco_decode_list_vault_item_meta_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_vault_item_meta_dto).toList();
@@ -1003,6 +1126,41 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   String? dco_decode_opt_String(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_String(raw);
+  }
+
+  @protected
+  Uint8List? dco_decode_opt_list_prim_u_8_strict(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_list_prim_u_8_strict(raw);
+  }
+
+  @protected
+  RenderedDocumentDto dco_decode_rendered_document_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    return RenderedDocumentDto(
+      kind: dco_decode_String(arr[0]),
+      title: dco_decode_String(arr[1]),
+      engine: dco_decode_String(arr[2]),
+      pageCount: dco_decode_u_32(arr[3]),
+      blocks: dco_decode_list_doc_block_dto(arr[4]),
+      sheets: dco_decode_list_spreadsheet_sheet_dto(arr[5]),
+    );
+  }
+
+  @protected
+  SpreadsheetSheetDto dco_decode_spreadsheet_sheet_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return SpreadsheetSheetDto(
+      name: dco_decode_String(arr[0]),
+      rows: dco_decode_list_list_String(arr[1]),
+      truncated: dco_decode_bool(arr[2]),
+    );
   }
 
   @protected
@@ -1140,6 +1298,46 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  DocBlockDto sse_decode_doc_block_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_blockType = sse_decode_String(deserializer);
+    var var_level = sse_decode_u_8(deserializer);
+    var var_runs = sse_decode_list_doc_text_run_dto(deserializer);
+    var var_tableRows = sse_decode_list_list_String(deserializer);
+    var var_imageBytes = sse_decode_opt_list_prim_u_8_strict(deserializer);
+    return DocBlockDto(
+        blockType: var_blockType,
+        level: var_level,
+        runs: var_runs,
+        tableRows: var_tableRows,
+        imageBytes: var_imageBytes);
+  }
+
+  @protected
+  DocTextRunDto sse_decode_doc_text_run_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_text = sse_decode_String(deserializer);
+    var var_bold = sse_decode_bool(deserializer);
+    var var_italic = sse_decode_bool(deserializer);
+    var var_underline = sse_decode_bool(deserializer);
+    var var_strikethrough = sse_decode_bool(deserializer);
+    var var_fontSizePt = sse_decode_f_32(deserializer);
+    return DocTextRunDto(
+        text: var_text,
+        bold: var_bold,
+        italic: var_italic,
+        underline: var_underline,
+        strikethrough: var_strikethrough,
+        fontSizePt: var_fontSizePt);
+  }
+
+  @protected
+  double sse_decode_f_32(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return deserializer.buffer.getFloat32();
+  }
+
+  @protected
   PlatformInt64 sse_decode_i_64(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return deserializer.buffer.getPlatformInt64();
@@ -1164,6 +1362,44 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<DocBlockDto> sse_decode_list_doc_block_dto(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <DocBlockDto>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_doc_block_dto(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<DocTextRunDto> sse_decode_list_doc_text_run_dto(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <DocTextRunDto>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_doc_text_run_dto(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<List<String>> sse_decode_list_list_String(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <List<String>>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_list_String(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   List<int> sse_decode_list_prim_u_8_loose(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var len_ = sse_decode_i_32(deserializer);
@@ -1175,6 +1411,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var len_ = sse_decode_i_32(deserializer);
     return deserializer.buffer.getUint8List(len_);
+  }
+
+  @protected
+  List<SpreadsheetSheetDto> sse_decode_list_spreadsheet_sheet_dto(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <SpreadsheetSheetDto>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_spreadsheet_sheet_dto(deserializer));
+    }
+    return ans_;
   }
 
   @protected
@@ -1199,6 +1448,47 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     } else {
       return null;
     }
+  }
+
+  @protected
+  Uint8List? sse_decode_opt_list_prim_u_8_strict(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_list_prim_u_8_strict(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  RenderedDocumentDto sse_decode_rendered_document_dto(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_kind = sse_decode_String(deserializer);
+    var var_title = sse_decode_String(deserializer);
+    var var_engine = sse_decode_String(deserializer);
+    var var_pageCount = sse_decode_u_32(deserializer);
+    var var_blocks = sse_decode_list_doc_block_dto(deserializer);
+    var var_sheets = sse_decode_list_spreadsheet_sheet_dto(deserializer);
+    return RenderedDocumentDto(
+        kind: var_kind,
+        title: var_title,
+        engine: var_engine,
+        pageCount: var_pageCount,
+        blocks: var_blocks,
+        sheets: var_sheets);
+  }
+
+  @protected
+  SpreadsheetSheetDto sse_decode_spreadsheet_sheet_dto(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_name = sse_decode_String(deserializer);
+    var var_rows = sse_decode_list_list_String(deserializer);
+    var var_truncated = sse_decode_bool(deserializer);
+    return SpreadsheetSheetDto(
+        name: var_name, rows: var_rows, truncated: var_truncated);
   }
 
   @protected
@@ -1347,6 +1637,34 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_doc_block_dto(DocBlockDto self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.blockType, serializer);
+    sse_encode_u_8(self.level, serializer);
+    sse_encode_list_doc_text_run_dto(self.runs, serializer);
+    sse_encode_list_list_String(self.tableRows, serializer);
+    sse_encode_opt_list_prim_u_8_strict(self.imageBytes, serializer);
+  }
+
+  @protected
+  void sse_encode_doc_text_run_dto(
+      DocTextRunDto self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.text, serializer);
+    sse_encode_bool(self.bold, serializer);
+    sse_encode_bool(self.italic, serializer);
+    sse_encode_bool(self.underline, serializer);
+    sse_encode_bool(self.strikethrough, serializer);
+    sse_encode_f_32(self.fontSizePt, serializer);
+  }
+
+  @protected
+  void sse_encode_f_32(double self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    serializer.buffer.putFloat32(self);
+  }
+
+  @protected
   void sse_encode_i_64(PlatformInt64 self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     serializer.buffer.putPlatformInt64(self);
@@ -1368,6 +1686,36 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_doc_block_dto(
+      List<DocBlockDto> self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_doc_block_dto(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_doc_text_run_dto(
+      List<DocTextRunDto> self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_doc_text_run_dto(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_list_String(
+      List<List<String>> self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_list_String(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_list_prim_u_8_loose(
       List<int> self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -1382,6 +1730,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_32(self.length, serializer);
     serializer.buffer.putUint8List(self);
+  }
+
+  @protected
+  void sse_encode_list_spreadsheet_sheet_dto(
+      List<SpreadsheetSheetDto> self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_spreadsheet_sheet_dto(item, serializer);
+    }
   }
 
   @protected
@@ -1402,6 +1760,38 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     if (self != null) {
       sse_encode_String(self, serializer);
     }
+  }
+
+  @protected
+  void sse_encode_opt_list_prim_u_8_strict(
+      Uint8List? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_list_prim_u_8_strict(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_rendered_document_dto(
+      RenderedDocumentDto self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.kind, serializer);
+    sse_encode_String(self.title, serializer);
+    sse_encode_String(self.engine, serializer);
+    sse_encode_u_32(self.pageCount, serializer);
+    sse_encode_list_doc_block_dto(self.blocks, serializer);
+    sse_encode_list_spreadsheet_sheet_dto(self.sheets, serializer);
+  }
+
+  @protected
+  void sse_encode_spreadsheet_sheet_dto(
+      SpreadsheetSheetDto self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.name, serializer);
+    sse_encode_list_list_String(self.rows, serializer);
+    sse_encode_bool(self.truncated, serializer);
   }
 
   @protected
