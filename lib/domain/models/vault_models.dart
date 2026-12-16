@@ -420,6 +420,7 @@ class DocBlock {
     this.runs = const <DocTextRun>[],
     this.tableRows = const <List<String>>[],
     this.imageBytes,
+    this.mediaKey,
   });
 
   final String blockType;
@@ -427,6 +428,21 @@ class DocBlock {
   final List<DocTextRun> runs;
   final List<List<String>> tableRows;
   final Uint8List? imageBytes;
+  final String? mediaKey;
+}
+
+/// Editable slide text boxes and speaker notes for `.pptx` round-trip saves.
+@immutable
+class SlideEdit {
+  const SlideEdit({
+    required this.slideIndex,
+    required this.shapeTexts,
+    required this.notes,
+  });
+
+  final int slideIndex;
+  final List<String> shapeTexts;
+  final String notes;
 }
 
 /// Single worksheet grid parsed in memory from `.xlsx` / `.xlsm`.

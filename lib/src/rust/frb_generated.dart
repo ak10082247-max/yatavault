@@ -70,7 +70,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -1296927648;
+  int get rustContentHash => -1193755381;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -113,6 +113,11 @@ abstract class RustLibApi extends BaseApi {
   Future<BigInt> crateApiVaultApiExportAegisArchive(
       {required String outputPath});
 
+  Future<BigInt> crateApiVaultApiExportVaultItemPlaintext(
+      {required String itemId,
+      required String sessionPin,
+      required String destinationPath});
+
   String crateApiVaultApiGenerateBip39Mnemonic({required int wordCount});
 
   VaultPolicyDto crateApiVaultApiGetVaultPolicy();
@@ -153,6 +158,22 @@ abstract class RustLibApi extends BaseApi {
 
   Future<Uint8List> crateApiVaultApiRenderVaultPdfPageInMemory(
       {required String itemId, required int pageIndex, required double scale});
+
+  Future<VaultItemMetaDto> crateApiVaultApiSaveVaultPresentation(
+      {required String itemId, required List<SlideEditDto> edits});
+
+  Future<VaultItemMetaDto> crateApiVaultApiSaveVaultSpreadsheet(
+      {String? existingId,
+      required String filename,
+      required List<SpreadsheetSheetDto> sheets,
+      required List<String> tags});
+
+  Future<VaultItemMetaDto> crateApiVaultApiSaveVaultWordDocument(
+      {String? existingId,
+      required String filename,
+      required String format,
+      required List<DocBlockDto> blocks,
+      required List<String> tags});
 
   Future<VaultStatusDto> crateApiVaultApiUnlockVault(
       {required String vaultDir, required String mnemonic});
@@ -457,12 +478,42 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<BigInt> crateApiVaultApiExportVaultItemPlaintext(
+      {required String itemId,
+      required String sessionPin,
+      required String destinationPath}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_String(itemId, serializer);
+        sse_encode_String(sessionPin, serializer);
+        sse_encode_String(destinationPath, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 12, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_u_64,
+        decodeErrorData: sse_decode_String,
+      ),
+      constMeta: kCrateApiVaultApiExportVaultItemPlaintextConstMeta,
+      argValues: [itemId, sessionPin, destinationPath],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiVaultApiExportVaultItemPlaintextConstMeta =>
+      const TaskConstMeta(
+        debugName: "export_vault_item_plaintext",
+        argNames: ["itemId", "sessionPin", "destinationPath"],
+      );
+
+  @override
   String crateApiVaultApiGenerateBip39Mnemonic({required int wordCount}) {
     return handler.executeSync(SyncTask(
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_u_8(wordCount, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 12)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 13)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -485,7 +536,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return handler.executeSync(SyncTask(
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 13)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 14)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_vault_policy_dto,
@@ -508,7 +559,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return handler.executeSync(SyncTask(
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 14)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 15)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_vault_status_dto,
@@ -538,7 +589,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(targetVaultDir, serializer);
         sse_encode_String(mnemonic, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 15, port: port_);
+            funcId: 16, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_vault_status_dto,
@@ -562,7 +613,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 16, port: port_);
+            funcId: 17, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -584,7 +635,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return handler.executeSync(SyncTask(
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 17)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 18)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_list_vault_item_meta_dto,
@@ -607,7 +658,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return handler.executeSync(SyncTask(
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 18)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 19)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -640,7 +691,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_u_8(deviceSlot, serializer);
         sse_encode_opt_String(customSecretHex, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 19, port: port_);
+            funcId: 20, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -688,7 +739,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_list_prim_u_8_loose(plaintextBytes, serializer);
         sse_encode_list_String(tags, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 20, port: port_);
+            funcId: 21, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_vault_item_meta_dto,
@@ -728,7 +779,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(itemId, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 21, port: port_);
+            funcId: 22, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_list_prim_u_8_strict,
@@ -754,7 +805,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(itemId, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 22, port: port_);
+            funcId: 23, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_rendered_document_dto,
@@ -782,7 +833,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_u_32(pageIndex, serializer);
         sse_encode_f_32(scale, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 23, port: port_);
+            funcId: 24, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_list_prim_u_8_strict,
@@ -801,6 +852,99 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<VaultItemMetaDto> crateApiVaultApiSaveVaultPresentation(
+      {required String itemId, required List<SlideEditDto> edits}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_String(itemId, serializer);
+        sse_encode_list_slide_edit_dto(edits, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 25, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_vault_item_meta_dto,
+        decodeErrorData: sse_decode_String,
+      ),
+      constMeta: kCrateApiVaultApiSaveVaultPresentationConstMeta,
+      argValues: [itemId, edits],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiVaultApiSaveVaultPresentationConstMeta =>
+      const TaskConstMeta(
+        debugName: "save_vault_presentation",
+        argNames: ["itemId", "edits"],
+      );
+
+  @override
+  Future<VaultItemMetaDto> crateApiVaultApiSaveVaultSpreadsheet(
+      {String? existingId,
+      required String filename,
+      required List<SpreadsheetSheetDto> sheets,
+      required List<String> tags}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_opt_String(existingId, serializer);
+        sse_encode_String(filename, serializer);
+        sse_encode_list_spreadsheet_sheet_dto(sheets, serializer);
+        sse_encode_list_String(tags, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 26, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_vault_item_meta_dto,
+        decodeErrorData: sse_decode_String,
+      ),
+      constMeta: kCrateApiVaultApiSaveVaultSpreadsheetConstMeta,
+      argValues: [existingId, filename, sheets, tags],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiVaultApiSaveVaultSpreadsheetConstMeta =>
+      const TaskConstMeta(
+        debugName: "save_vault_spreadsheet",
+        argNames: ["existingId", "filename", "sheets", "tags"],
+      );
+
+  @override
+  Future<VaultItemMetaDto> crateApiVaultApiSaveVaultWordDocument(
+      {String? existingId,
+      required String filename,
+      required String format,
+      required List<DocBlockDto> blocks,
+      required List<String> tags}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_opt_String(existingId, serializer);
+        sse_encode_String(filename, serializer);
+        sse_encode_String(format, serializer);
+        sse_encode_list_doc_block_dto(blocks, serializer);
+        sse_encode_list_String(tags, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 27, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_vault_item_meta_dto,
+        decodeErrorData: sse_decode_String,
+      ),
+      constMeta: kCrateApiVaultApiSaveVaultWordDocumentConstMeta,
+      argValues: [existingId, filename, format, blocks, tags],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiVaultApiSaveVaultWordDocumentConstMeta =>
+      const TaskConstMeta(
+        debugName: "save_vault_word_document",
+        argNames: ["existingId", "filename", "format", "blocks", "tags"],
+      );
+
+  @override
   Future<VaultStatusDto> crateApiVaultApiUnlockVault(
       {required String vaultDir, required String mnemonic}) {
     return handler.executeNormal(NormalTask(
@@ -809,7 +953,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(vaultDir, serializer);
         sse_encode_String(mnemonic, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 24, port: port_);
+            funcId: 28, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_vault_status_dto,
@@ -833,7 +977,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 25, port: port_);
+            funcId: 29, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -858,7 +1002,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(newPin, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 26, port: port_);
+            funcId: 30, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -884,7 +1028,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_box_autoadd_vault_policy_dto(policy, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 27, port: port_);
+            funcId: 31, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_vault_policy_dto,
@@ -908,7 +1052,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(phrase, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 28)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 32)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_bool,
@@ -932,7 +1076,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(vaultDir, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 29)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 33)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_bool,
@@ -957,7 +1101,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(pin, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 30, port: port_);
+            funcId: 34, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_bool,
@@ -1027,14 +1171,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   DocBlockDto dco_decode_doc_block_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 5)
-      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
     return DocBlockDto(
       blockType: dco_decode_String(arr[0]),
       level: dco_decode_u_8(arr[1]),
       runs: dco_decode_list_doc_text_run_dto(arr[2]),
       tableRows: dco_decode_list_list_String(arr[3]),
       imageBytes: dco_decode_opt_list_prim_u_8_strict(arr[4]),
+      mediaKey: dco_decode_opt_String(arr[5]),
     );
   }
 
@@ -1109,6 +1254,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<SlideEditDto> dco_decode_list_slide_edit_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_slide_edit_dto).toList();
+  }
+
+  @protected
   List<SpreadsheetSheetDto> dco_decode_list_spreadsheet_sheet_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>)
@@ -1147,6 +1298,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       pageCount: dco_decode_u_32(arr[3]),
       blocks: dco_decode_list_doc_block_dto(arr[4]),
       sheets: dco_decode_list_spreadsheet_sheet_dto(arr[5]),
+    );
+  }
+
+  @protected
+  SlideEditDto dco_decode_slide_edit_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return SlideEditDto(
+      slideIndex: dco_decode_u_32(arr[0]),
+      shapeTexts: dco_decode_list_String(arr[1]),
+      notes: dco_decode_String(arr[2]),
     );
   }
 
@@ -1305,12 +1469,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_runs = sse_decode_list_doc_text_run_dto(deserializer);
     var var_tableRows = sse_decode_list_list_String(deserializer);
     var var_imageBytes = sse_decode_opt_list_prim_u_8_strict(deserializer);
+    var var_mediaKey = sse_decode_opt_String(deserializer);
     return DocBlockDto(
         blockType: var_blockType,
         level: var_level,
         runs: var_runs,
         tableRows: var_tableRows,
-        imageBytes: var_imageBytes);
+        imageBytes: var_imageBytes,
+        mediaKey: var_mediaKey);
   }
 
   @protected
@@ -1414,6 +1580,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<SlideEditDto> sse_decode_list_slide_edit_dto(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <SlideEditDto>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_slide_edit_dto(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   List<SpreadsheetSheetDto> sse_decode_list_spreadsheet_sheet_dto(
       SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -1478,6 +1657,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         pageCount: var_pageCount,
         blocks: var_blocks,
         sheets: var_sheets);
+  }
+
+  @protected
+  SlideEditDto sse_decode_slide_edit_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_slideIndex = sse_decode_u_32(deserializer);
+    var var_shapeTexts = sse_decode_list_String(deserializer);
+    var var_notes = sse_decode_String(deserializer);
+    return SlideEditDto(
+        slideIndex: var_slideIndex,
+        shapeTexts: var_shapeTexts,
+        notes: var_notes);
   }
 
   @protected
@@ -1644,6 +1835,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_list_doc_text_run_dto(self.runs, serializer);
     sse_encode_list_list_String(self.tableRows, serializer);
     sse_encode_opt_list_prim_u_8_strict(self.imageBytes, serializer);
+    sse_encode_opt_String(self.mediaKey, serializer);
   }
 
   @protected
@@ -1733,6 +1925,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_slide_edit_dto(
+      List<SlideEditDto> self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_slide_edit_dto(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_list_spreadsheet_sheet_dto(
       List<SpreadsheetSheetDto> self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -1783,6 +1985,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_u_32(self.pageCount, serializer);
     sse_encode_list_doc_block_dto(self.blocks, serializer);
     sse_encode_list_spreadsheet_sheet_dto(self.sheets, serializer);
+  }
+
+  @protected
+  void sse_encode_slide_edit_dto(SlideEditDto self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_u_32(self.slideIndex, serializer);
+    sse_encode_list_String(self.shapeTexts, serializer);
+    sse_encode_String(self.notes, serializer);
   }
 
   @protected

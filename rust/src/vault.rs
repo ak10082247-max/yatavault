@@ -662,6 +662,156 @@ impl VaultManager {
         Ok(Zeroizing::new(png_bytes))
     }
 
+    /// Create or update an encrypted `.docx` or `.rtf` document strictly in volatile RAM.
+    /// Existing `.docx` styles, headers, footers, and embedded media are preserved on update.
+    pub fn save_word_document_in_memory(
+        &self,
+        existing_id: Option<String>,
+        filename: String,
+        format: &str,
+        blocks: &[crate::doc_viewer::DocBlock],
+        tags: Vec<String>,
+    ) -> Result<VaultItemMeta, VaultError> {
+        let is_rtf =
+            format.eq_ignore_ascii_case("rtf") || filename.to_ascii_lowercase().ends_with(".rtf");
+        let final_name = if is_rtf {
+            if filename.to_ascii_lowercase().ends_with(".rtf") {
+                filename
+            } else {
+                format!("{filename}.rtf")
+            }
+        } else if filename.to_ascii_lowercase().ends_with(".docx") {
+            filename
+        } else {
+            format!("{filename}.docx")
+        };
+
+        let encoded = if is_rtf {
+            Zeroizing::new(crate::doc_viewer::encode_rtf_in_memory(blocks))
+        } else {
+            let existing_bytes = match existing_id.as_deref() {
+                Some(id) => Some(self.read_item_in_memory(id)?),
+                None => None,
+            };
+            let raw = crate::doc_viewer::encode_docx_in_memory(
+                existing_bytes.as_deref().map(Vec::as_slice),
+                &final_name,
+                blocks,
+            )
+            .map_err(VaultError::InvalidArchive)?;
+            Zeroizing::new(raw)
+        };
+
+        let mime = if is_rtf {
+            "application/rtf"
+        } else {
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        };
+        self.put_item(
+            existing_id,
+            final_name,
+            mime.to_string(),
+            VaultItemType::Document,
+            &encoded,
+            tags,
+        )
+    }
+
+    /// Create or update an encrypted `.xlsx` workbook strictly in volatile RAM.
+    pub fn save_spreadsheet_in_memory(
+        &self,
+        existing_id: Option<String>,
+        filename: String,
+        sheets: &[crate::doc_viewer::SpreadsheetSheet],
+        tags: Vec<String>,
+    ) -> Result<VaultItemMeta, VaultError> {
+        let final_name = if filename.to_ascii_lowercase().ends_with(".xlsx")
+            || filename.to_ascii_lowercase().ends_with(".xlsm")
+        {
+            filename
+        } else {
+            format!("{filename}.xlsx")
+        };
+
+        let existing_bytes = match existing_id.as_deref() {
+            Some(id) => Some(self.read_item_in_memory(id)?),
+            None => None,
+        };
+        let encoded = Zeroizing::new(
+            crate::doc_viewer::encode_xlsx_in_memory(
+                existing_bytes.as_deref().map(Vec::as_slice),
+                sheets,
+            )
+            .map_err(VaultError::InvalidArchive)?,
+        );
+
+        self.put_item(
+            existing_id,
+            final_name,
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet".to_string(),
+            VaultItemType::Document,
+            &encoded,
+            tags,
+        )
+    }
+
+    /// Update slide text boxes and speaker notes inside an encrypted `.pptx` strictly in RAM.
+    pub fn save_presentation_in_memory(
+        &self,
+        item_id: String,
+        edits: &[crate::doc_viewer::SlideEditPayload],
+    ) -> Result<VaultItemMeta, VaultError> {
+        let (filename, mime_type, tags) = {
+            let guard = self.session.read().map_err(|_| VaultError::LockPoisoned)?;
+            let session = guard.as_ref().ok_or(VaultError::VaultLocked)?;
+            let meta = session
+                .index
+                .entries
+                .iter()
+                .find(|e| e.id == item_id)
+                .ok_or_else(|| VaultError::ItemNotFound(item_id.clone()))?;
+            (
+                meta.original_filename.clone(),
+                meta.mime_type.clone(),
+                meta.tags.clone(),
+            )
+        };
+
+        let existing = self.read_item_in_memory(&item_id)?;
+        let encoded = Zeroizing::new(
+            crate::doc_viewer::update_pptx_in_memory(&existing, edits)
+                .map_err(VaultError::InvalidArchive)?,
+        );
+
+        self.put_item(
+            Some(item_id),
+            filename,
+            mime_type,
+            VaultItemType::Document,
+            &encoded,
+            tags,
+        )
+    }
+
+    /// Break-glass plaintext export gated by mandatory 6-digit Session PIN re-verification.
+    /// Decrypts directly inside Rust into a `Zeroizing<Vec<u8>>`, writes atomically to the
+    /// user-chosen destination path, and immediately zeroizes the RAM buffer without creating
+    /// any Dart heap copy.
+    pub fn export_item_plaintext(
+        &self,
+        item_id: &str,
+        session_pin: &str,
+        destination_path: &Path,
+    ) -> Result<u64, VaultError> {
+        let pin_ok = self.verify_session_pin(session_pin)?;
+        if !pin_ok {
+            return Err(VaultError::InvalidCredentials);
+        }
+        let plaintext = self.read_item_in_memory(item_id)?;
+        atomic_write(destination_path, &plaintext)?;
+        Ok(plaintext.len() as u64)
+    }
+
     /// Atomically remove item from `vault_index.enc` FIRST, then wipe and unlink the blob file.
     /// Ordering index commit before blob deletion guarantees crash consistency on power loss.
     pub fn delete_item(&self, item_id: &str) -> Result<(), VaultError> {

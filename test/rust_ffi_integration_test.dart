@@ -68,6 +68,74 @@ void main() {
         final decrypted = await bridge.readVaultItemInMemory(meta.id);
         expect(utf8.decode(decrypted), utf8.decode(payload));
 
+        // Create & edit a real .docx strictly in RAM + test PIN-gated plaintext export
+        final docxMeta = await bridge.saveVaultWordDocument(
+          filename: 'case-notes',
+          format: 'docx',
+          blocks: const <DocBlock>[
+            DocBlock(
+              blockType: 'heading',
+              level: 1,
+              runs: <DocTextRun>[
+                DocTextRun(text: 'Air-Gapped Report', bold: true),
+              ],
+            ),
+            DocBlock(
+              blockType: 'paragraph',
+              runs: <DocTextRun>[
+                DocTextRun(text: 'Authored strictly in YataVault RAM.'),
+              ],
+            ),
+          ],
+        );
+        expect(docxMeta.originalFilename, 'case-notes.docx');
+        final renderedDocx =
+            await bridge.renderVaultDocumentInMemory(docxMeta.id);
+        expect(renderedDocx.kind, 'word');
+        expect(renderedDocx.blocks.length, 2);
+
+        // Create a real .xlsx workbook strictly in RAM and verify cell roundtrip
+        final xlsxMeta = await bridge.saveVaultSpreadsheet(
+          filename: 'ledger',
+          sheets: const <SpreadsheetSheet>[
+            SpreadsheetSheet(
+              name: 'Evidence',
+              rows: <List<String>>[
+                <String>['Item', 'Count'],
+                <String>['USB-A', '3'],
+              ],
+            ),
+          ],
+        );
+        final renderedXlsx =
+            await bridge.renderVaultDocumentInMemory(xlsxMeta.id);
+        expect(renderedXlsx.kind, 'spreadsheet');
+        expect(renderedXlsx.sheets.first.rows[1], <String>['USB-A', '3']);
+
+        // Break-glass export: wrong PIN MUST fail & write zero file; valid PIN writes valid ZIP/DOCX
+        final exportedDocxPath = p.join(tempRoot.path, 'exported-case.docx');
+        await expectLater(
+          () => bridge.exportVaultItemPlaintext(
+            itemId: docxMeta.id,
+            sessionPin: '000000',
+            destinationPath: exportedDocxPath,
+          ),
+          throwsA(anything),
+        );
+        expect(File(exportedDocxPath).existsSync(), isFalse);
+
+        final exportedDocxLen = await bridge.exportVaultItemPlaintext(
+          itemId: docxMeta.id,
+          sessionPin: '482910',
+          destinationPath: exportedDocxPath,
+        );
+        expect(exportedDocxLen, greaterThan(100));
+        expect(File(exportedDocxPath).readAsBytesSync().sublist(0, 2),
+            utf8.encode('PK'));
+
+        await bridge.deleteVaultItem(docxMeta.id);
+        await bridge.deleteVaultItem(xlsxMeta.id);
+
         // Encrypt an RTF document and verify ArtCraft craft-rtf renders it strictly in RAM
         final rtfMeta = await bridge.putVaultItem(
           originalFilename: 'briefing.rtf',

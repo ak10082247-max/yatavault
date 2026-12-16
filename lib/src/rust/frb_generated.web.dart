@@ -69,6 +69,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
 
   @protected
+  List<SlideEditDto> dco_decode_list_slide_edit_dto(dynamic raw);
+
+  @protected
   List<SpreadsheetSheetDto> dco_decode_list_spreadsheet_sheet_dto(dynamic raw);
 
   @protected
@@ -82,6 +85,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RenderedDocumentDto dco_decode_rendered_document_dto(dynamic raw);
+
+  @protected
+  SlideEditDto dco_decode_slide_edit_dto(dynamic raw);
 
   @protected
   SpreadsheetSheetDto dco_decode_spreadsheet_sheet_dto(dynamic raw);
@@ -158,6 +164,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
 
   @protected
+  List<SlideEditDto> sse_decode_list_slide_edit_dto(
+      SseDeserializer deserializer);
+
+  @protected
   List<SpreadsheetSheetDto> sse_decode_list_spreadsheet_sheet_dto(
       SseDeserializer deserializer);
 
@@ -174,6 +184,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   RenderedDocumentDto sse_decode_rendered_document_dto(
       SseDeserializer deserializer);
+
+  @protected
+  SlideEditDto sse_decode_slide_edit_dto(SseDeserializer deserializer);
 
   @protected
   SpreadsheetSheetDto sse_decode_spreadsheet_sheet_dto(
@@ -260,6 +273,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       Uint8List self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_slide_edit_dto(
+      List<SlideEditDto> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_spreadsheet_sheet_dto(
       List<SpreadsheetSheetDto> self, SseSerializer serializer);
 
@@ -277,6 +294,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_rendered_document_dto(
       RenderedDocumentDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_slide_edit_dto(SlideEditDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_spreadsheet_sheet_dto(

@@ -53,6 +53,36 @@ abstract class VaultCryptoBridge {
     double scale = 1.5,
   });
 
+  /// Creates or updates an encrypted `.docx` or `.rtf` document strictly in RAM.
+  Future<VaultItem> saveVaultWordDocument({
+    String? existingId,
+    required String filename,
+    required String format,
+    required List<DocBlock> blocks,
+    List<String> tags = const <String>[],
+  });
+
+  /// Creates or updates an encrypted `.xlsx` workbook strictly in RAM.
+  Future<VaultItem> saveVaultSpreadsheet({
+    String? existingId,
+    required String filename,
+    required List<SpreadsheetSheet> sheets,
+    List<String> tags = const <String>[],
+  });
+
+  /// Updates `.pptx` slide text boxes and speaker notes strictly in RAM.
+  Future<VaultItem> saveVaultPresentation({
+    required String itemId,
+    required List<SlideEdit> edits,
+  });
+
+  /// Break-glass plaintext export gated by 6-digit Session PIN in Rust.
+  Future<int> exportVaultItemPlaintext({
+    required String itemId,
+    required String sessionPin,
+    required String destinationPath,
+  });
+
   Future<void> deleteVaultItem(String itemId);
 
   Future<String> pairBleToken({
@@ -234,6 +264,7 @@ class RustVaultCryptoBridge implements VaultCryptoBridge {
                   .toList(),
               tableRows: b.tableRows,
               imageBytes: b.imageBytes,
+              mediaKey: b.mediaKey,
             ),
           )
           .toList(),
@@ -260,6 +291,104 @@ class RustVaultCryptoBridge implements VaultCryptoBridge {
       pageIndex: pageIndex,
       scale: scale,
     );
+  }
+
+  @override
+  Future<VaultItem> saveVaultWordDocument({
+    String? existingId,
+    required String filename,
+    required String format,
+    required List<DocBlock> blocks,
+    List<String> tags = const <String>[],
+  }) async {
+    final dto = await rust_api.saveVaultWordDocument(
+      existingId: existingId,
+      filename: filename,
+      format: format,
+      blocks: blocks
+          .map(
+            (b) => rust_api.DocBlockDto(
+              blockType: b.blockType,
+              level: b.level,
+              runs: b.runs
+                  .map(
+                    (r) => rust_api.DocTextRunDto(
+                      text: r.text,
+                      bold: r.bold,
+                      italic: r.italic,
+                      underline: r.underline,
+                      strikethrough: r.strikethrough,
+                      fontSizePt: r.fontSizePt,
+                    ),
+                  )
+                  .toList(),
+              tableRows: b.tableRows,
+              imageBytes: null,
+              mediaKey: b.mediaKey,
+            ),
+          )
+          .toList(),
+      tags: tags,
+    );
+    return _mapItem(dto);
+  }
+
+  @override
+  Future<VaultItem> saveVaultSpreadsheet({
+    String? existingId,
+    required String filename,
+    required List<SpreadsheetSheet> sheets,
+    List<String> tags = const <String>[],
+  }) async {
+    final dto = await rust_api.saveVaultSpreadsheet(
+      existingId: existingId,
+      filename: filename,
+      sheets: sheets
+          .map(
+            (s) => rust_api.SpreadsheetSheetDto(
+              name: s.name,
+              rows: s.rows,
+              truncated: s.truncated,
+            ),
+          )
+          .toList(),
+      tags: tags,
+    );
+    return _mapItem(dto);
+  }
+
+  @override
+  Future<VaultItem> saveVaultPresentation({
+    required String itemId,
+    required List<SlideEdit> edits,
+  }) async {
+    final dto = await rust_api.saveVaultPresentation(
+      itemId: itemId,
+      edits: edits
+          .map(
+            (e) => rust_api.SlideEditDto(
+              slideIndex: e.slideIndex,
+              shapeTexts: e.shapeTexts,
+              notes: e.notes,
+            ),
+          )
+          .toList(),
+    );
+    return _mapItem(dto);
+  }
+
+  @override
+  Future<int> exportVaultItemPlaintext({
+    required String itemId,
+    required String sessionPin,
+    required String destinationPath,
+  }) async {
+    final written = await rust_api.exportVaultItemPlaintext(
+      itemId: itemId,
+      sessionPin: sessionPin,
+      destinationPath: destinationPath,
+    );
+    return written.toInt();
   }
 
   @override

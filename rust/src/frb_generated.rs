@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1296927648;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1193755381;
 
 // Section: executor
 
@@ -390,6 +390,45 @@ fn wire__crate__api__vault_api__export_aegis_archive_impl(
             move |context| {
                 transform_result_sse::<_, String>((move || {
                     let output_ok = crate::api::vault_api::export_aegis_archive(api_output_path)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__vault_api__export_vault_item_plaintext_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "export_vault_item_plaintext",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_item_id = <String>::sse_decode(&mut deserializer);
+            let api_session_pin = <String>::sse_decode(&mut deserializer);
+            let api_destination_path = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::vault_api::export_vault_item_plaintext(
+                        api_item_id,
+                        api_session_pin,
+                        api_destination_path,
+                    )?;
                     std::result::Result::Ok(output_ok)
                 })())
             }
@@ -809,6 +848,128 @@ fn wire__crate__api__vault_api__render_vault_pdf_page_in_memory_impl(
         },
     )
 }
+fn wire__crate__api__vault_api__save_vault_presentation_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "save_vault_presentation",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_item_id = <String>::sse_decode(&mut deserializer);
+            let api_edits =
+                <Vec<crate::api::vault_api::SlideEditDto>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok =
+                        crate::api::vault_api::save_vault_presentation(api_item_id, api_edits)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__vault_api__save_vault_spreadsheet_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "save_vault_spreadsheet",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_existing_id = <Option<String>>::sse_decode(&mut deserializer);
+            let api_filename = <String>::sse_decode(&mut deserializer);
+            let api_sheets =
+                <Vec<crate::api::vault_api::SpreadsheetSheetDto>>::sse_decode(&mut deserializer);
+            let api_tags = <Vec<String>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::vault_api::save_vault_spreadsheet(
+                        api_existing_id,
+                        api_filename,
+                        api_sheets,
+                        api_tags,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__vault_api__save_vault_word_document_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "save_vault_word_document",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_existing_id = <Option<String>>::sse_decode(&mut deserializer);
+            let api_filename = <String>::sse_decode(&mut deserializer);
+            let api_format = <String>::sse_decode(&mut deserializer);
+            let api_blocks =
+                <Vec<crate::api::vault_api::DocBlockDto>>::sse_decode(&mut deserializer);
+            let api_tags = <Vec<String>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::vault_api::save_vault_word_document(
+                        api_existing_id,
+                        api_filename,
+                        api_format,
+                        api_blocks,
+                        api_tags,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__vault_api__unlock_vault_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -1098,12 +1259,14 @@ impl SseDecode for crate::api::vault_api::DocBlockDto {
         let mut var_runs = <Vec<crate::api::vault_api::DocTextRunDto>>::sse_decode(deserializer);
         let mut var_tableRows = <Vec<Vec<String>>>::sse_decode(deserializer);
         let mut var_imageBytes = <Option<Vec<u8>>>::sse_decode(deserializer);
+        let mut var_mediaKey = <Option<String>>::sse_decode(deserializer);
         return crate::api::vault_api::DocBlockDto {
             block_type: var_blockType,
             level: var_level,
             runs: var_runs,
             table_rows: var_tableRows,
             image_bytes: var_imageBytes,
+            media_key: var_mediaKey,
         };
     }
 }
@@ -1213,6 +1376,20 @@ impl SseDecode for Vec<u8> {
     }
 }
 
+impl SseDecode for Vec<crate::api::vault_api::SlideEditDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::vault_api::SlideEditDto>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<crate::api::vault_api::SpreadsheetSheetDto> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1280,6 +1457,20 @@ impl SseDecode for crate::api::vault_api::RenderedDocumentDto {
             page_count: var_pageCount,
             blocks: var_blocks,
             sheets: var_sheets,
+        };
+    }
+}
+
+impl SseDecode for crate::api::vault_api::SlideEditDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_slideIndex = <u32>::sse_decode(deserializer);
+        let mut var_shapeTexts = <Vec<String>>::sse_decode(deserializer);
+        let mut var_notes = <String>::sse_decode(deserializer);
+        return crate::api::vault_api::SlideEditDto {
+            slide_index: var_slideIndex,
+            shape_texts: var_shapeTexts,
+            notes: var_notes,
         };
     }
 }
@@ -1430,42 +1621,66 @@ fn pde_ffi_dispatcher_primary_impl(
             rust_vec_len,
             data_len,
         ),
-        15 => wire__crate__api__vault_api__import_aegis_archive_impl(
+        12 => wire__crate__api__vault_api__export_vault_item_plaintext_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        16 => wire__crate__api__vault_api__init_app_impl(port, ptr, rust_vec_len, data_len),
-        19 => wire__crate__api__vault_api__pair_ble_token_impl(port, ptr, rust_vec_len, data_len),
-        20 => wire__crate__api__vault_api__put_vault_item_impl(port, ptr, rust_vec_len, data_len),
-        21 => wire__crate__api__vault_api__read_vault_item_in_memory_impl(
+        16 => wire__crate__api__vault_api__import_aegis_archive_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        22 => wire__crate__api__vault_api__render_vault_document_in_memory_impl(
+        17 => wire__crate__api__vault_api__init_app_impl(port, ptr, rust_vec_len, data_len),
+        20 => wire__crate__api__vault_api__pair_ble_token_impl(port, ptr, rust_vec_len, data_len),
+        21 => wire__crate__api__vault_api__put_vault_item_impl(port, ptr, rust_vec_len, data_len),
+        22 => wire__crate__api__vault_api__read_vault_item_in_memory_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        23 => wire__crate__api__vault_api__render_vault_pdf_page_in_memory_impl(
+        23 => wire__crate__api__vault_api__render_vault_document_in_memory_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        24 => wire__crate__api__vault_api__unlock_vault_impl(port, ptr, rust_vec_len, data_len),
-        25 => wire__crate__api__vault_api__unpair_ble_token_impl(port, ptr, rust_vec_len, data_len),
-        26 => {
+        24 => wire__crate__api__vault_api__render_vault_pdf_page_in_memory_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        25 => wire__crate__api__vault_api__save_vault_presentation_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        26 => wire__crate__api__vault_api__save_vault_spreadsheet_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        27 => wire__crate__api__vault_api__save_vault_word_document_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        28 => wire__crate__api__vault_api__unlock_vault_impl(port, ptr, rust_vec_len, data_len),
+        29 => wire__crate__api__vault_api__unpair_ble_token_impl(port, ptr, rust_vec_len, data_len),
+        30 => {
             wire__crate__api__vault_api__update_session_pin_impl(port, ptr, rust_vec_len, data_len)
         }
-        27 => {
+        31 => {
             wire__crate__api__vault_api__update_vault_policy_impl(port, ptr, rust_vec_len, data_len)
         }
-        30 => {
+        34 => {
             wire__crate__api__vault_api__verify_session_pin_impl(port, ptr, rust_vec_len, data_len)
         }
         _ => unreachable!(),
@@ -1502,17 +1717,17 @@ fn pde_ffi_dispatcher_sync_impl(
         ),
         7 => wire__crate__api__vault_api__ble_verify_grace_ack_impl(ptr, rust_vec_len, data_len),
         8 => wire__crate__api__vault_api__ble_verify_heartbeat_impl(ptr, rust_vec_len, data_len),
-        12 => {
+        13 => {
             wire__crate__api__vault_api__generate_bip39_mnemonic_impl(ptr, rust_vec_len, data_len)
         }
-        13 => wire__crate__api__vault_api__get_vault_policy_impl(ptr, rust_vec_len, data_len),
-        14 => wire__crate__api__vault_api__get_vault_status_impl(ptr, rust_vec_len, data_len),
-        17 => wire__crate__api__vault_api__list_vault_items_impl(ptr, rust_vec_len, data_len),
-        18 => wire__crate__api__vault_api__lock_vault_impl(ptr, rust_vec_len, data_len),
-        28 => {
+        14 => wire__crate__api__vault_api__get_vault_policy_impl(ptr, rust_vec_len, data_len),
+        15 => wire__crate__api__vault_api__get_vault_status_impl(ptr, rust_vec_len, data_len),
+        18 => wire__crate__api__vault_api__list_vault_items_impl(ptr, rust_vec_len, data_len),
+        19 => wire__crate__api__vault_api__lock_vault_impl(ptr, rust_vec_len, data_len),
+        32 => {
             wire__crate__api__vault_api__validate_bip39_mnemonic_impl(ptr, rust_vec_len, data_len)
         }
-        29 => wire__crate__api__vault_api__vault_exists_impl(ptr, rust_vec_len, data_len),
+        33 => wire__crate__api__vault_api__vault_exists_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -1576,6 +1791,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::vault_api::DocBlockDto {
             self.runs.into_into_dart().into_dart(),
             self.table_rows.into_into_dart().into_dart(),
             self.image_bytes.into_into_dart().into_dart(),
+            self.media_key.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -1638,6 +1854,28 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::vault_api::RenderedDocumentDt
     for crate::api::vault_api::RenderedDocumentDto
 {
     fn into_into_dart(self) -> crate::api::vault_api::RenderedDocumentDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::vault_api::SlideEditDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.slide_index.into_into_dart().into_dart(),
+            self.shape_texts.into_into_dart().into_dart(),
+            self.notes.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::vault_api::SlideEditDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::vault_api::SlideEditDto>
+    for crate::api::vault_api::SlideEditDto
+{
+    fn into_into_dart(self) -> crate::api::vault_api::SlideEditDto {
         self
     }
 }
@@ -1795,6 +2033,7 @@ impl SseEncode for crate::api::vault_api::DocBlockDto {
         <Vec<crate::api::vault_api::DocTextRunDto>>::sse_encode(self.runs, serializer);
         <Vec<Vec<String>>>::sse_encode(self.table_rows, serializer);
         <Option<Vec<u8>>>::sse_encode(self.image_bytes, serializer);
+        <Option<String>>::sse_encode(self.media_key, serializer);
     }
 }
 
@@ -1881,6 +2120,16 @@ impl SseEncode for Vec<u8> {
     }
 }
 
+impl SseEncode for Vec<crate::api::vault_api::SlideEditDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::vault_api::SlideEditDto>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<crate::api::vault_api::SpreadsheetSheetDto> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -1930,6 +2179,15 @@ impl SseEncode for crate::api::vault_api::RenderedDocumentDto {
         <u32>::sse_encode(self.page_count, serializer);
         <Vec<crate::api::vault_api::DocBlockDto>>::sse_encode(self.blocks, serializer);
         <Vec<crate::api::vault_api::SpreadsheetSheetDto>>::sse_encode(self.sheets, serializer);
+    }
+}
+
+impl SseEncode for crate::api::vault_api::SlideEditDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <u32>::sse_encode(self.slide_index, serializer);
+        <Vec<String>>::sse_encode(self.shape_texts, serializer);
+        <String>::sse_encode(self.notes, serializer);
     }
 }
 

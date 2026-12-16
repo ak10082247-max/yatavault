@@ -38,6 +38,8 @@ pub struct DocBlock {
     pub runs: Vec<DocTextRun>,
     pub table_rows: Vec<Vec<String>>,
     pub image_bytes: Option<Vec<u8>>,
+    /// Preserves original embedded media key on `.docx` round-trip saves.
+    pub media_key: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -175,6 +177,7 @@ fn render_pdf_overview(filename: &str, bytes: &[u8]) -> Result<RenderedDocument,
             runs: Vec::new(),
             table_rows: Vec::new(),
             image_bytes: Some(png_bytes),
+            media_key: None,
         });
     }
 
@@ -225,6 +228,7 @@ fn render_docx(filename: &str, bytes: &[u8]) -> Result<RenderedDocument, String>
                         runs: Vec::new(),
                         table_rows: rows,
                         image_bytes: None,
+                        media_key: None,
                     });
                 }
             }
@@ -317,6 +321,7 @@ fn push_word_paragraph(
             runs,
             table_rows: Vec::new(),
             image_bytes: None,
+            media_key: None,
         });
     }
 
@@ -336,6 +341,7 @@ fn push_word_paragraph(
                         runs: Vec::new(),
                         table_rows: Vec::new(),
                         image_bytes: Some((**img).clone()),
+                        media_key: Some(media_key.clone()),
                     });
                 }
             }
@@ -396,6 +402,7 @@ fn render_rtf(filename: &str, bytes: &[u8]) -> Result<RenderedDocument, String> 
                         runs,
                         table_rows: Vec::new(),
                         image_bytes: None,
+                        media_key: None,
                     });
                 }
             }
@@ -422,6 +429,7 @@ fn render_rtf(filename: &str, bytes: &[u8]) -> Result<RenderedDocument, String> 
                         runs: Vec::new(),
                         table_rows: rows,
                         image_bytes: None,
+                        media_key: None,
                     });
                 }
             }
@@ -551,6 +559,7 @@ fn render_pptx(filename: &str, bytes: &[u8]) -> Result<RenderedDocument, String>
             }],
             table_rows: Vec::new(),
             image_bytes: None,
+            media_key: None,
         });
 
         for shape in &slide.shapes {
@@ -560,10 +569,10 @@ fn render_pptx(filename: &str, bytes: &[u8]) -> Result<RenderedDocument, String>
         let notes = slide.notes.text();
         if !notes.trim().is_empty() && blocks.len() < MAX_DOC_BLOCKS {
             blocks.push(DocBlock {
-                block_type: "paragraph".to_string(),
-                level: 0,
+                block_type: "speaker_notes".to_string(),
+                level: slide_num,
                 runs: vec![DocTextRun {
-                    text: format!("Speaker Notes: {}", notes.trim()),
+                    text: notes.trim().to_string(),
                     bold: false,
                     italic: true,
                     underline: false,
@@ -572,6 +581,7 @@ fn render_pptx(filename: &str, bytes: &[u8]) -> Result<RenderedDocument, String>
                 }],
                 table_rows: Vec::new(),
                 image_bytes: None,
+                media_key: None,
             });
         }
     }
@@ -621,6 +631,7 @@ fn collect_pptx_shape(
                 }],
                 table_rows: Vec::new(),
                 image_bytes: None,
+                media_key: None,
             });
         }
     }
@@ -646,6 +657,7 @@ fn collect_pptx_shape(
                     runs: Vec::new(),
                     table_rows: rows,
                     image_bytes: None,
+                    media_key: None,
                 });
             }
         }
@@ -657,6 +669,7 @@ fn collect_pptx_shape(
                     runs: Vec::new(),
                     table_rows: Vec::new(),
                     image_bytes: Some((**img).clone()),
+                    media_key: None,
                 });
             }
         }
@@ -666,6 +679,364 @@ fn collect_pptx_shape(
             }
         }
         _ => {}
+    }
+}
+
+/// Editable slide payload used when saving in-memory `.pptx` edits.
+#[derive(Debug, Clone)]
+pub struct SlideEditPayload {
+    pub slide_index: u32,
+    pub shape_texts: Vec<String>,
+    pub notes: String,
+}
+
+/// Encode structured blocks into a valid `.docx` package strictly in volatile RAM.
+/// If `existing_docx` is provided, styles, headers, footers, settings, and embedded
+/// media are preserved on round-trip.
+pub fn encode_docx_in_memory(
+    existing_docx: Option<&[u8]>,
+    title: &str,
+    blocks: &[DocBlock],
+) -> Result<Vec<u8>, String> {
+    let mut doc = match existing_docx {
+        Some(orig) => craft_docx::read(orig).unwrap_or_default(),
+        None => craft_wordmodel::Document::default(),
+    };
+
+    if !title.trim().is_empty() {
+        doc.core.title = title.trim().to_string();
+    }
+
+    // Preserve any existing inline image objects keyed by `media_key` so editing text
+    // does not drop embedded pictures from existing `.docx` files.
+    let mut existing_images: std::collections::HashMap<String, InlineObject> =
+        std::collections::HashMap::new();
+    for block in &doc.body {
+        if let WordBlock::Para(p) = block.as_ref() {
+            for obj in &p.objects {
+                if let InlineObject::Image { media, .. } = obj {
+                    existing_images
+                        .entry(media.clone())
+                        .or_insert_with(|| obj.clone());
+                }
+            }
+        }
+    }
+
+    let mut new_body = Vec::with_capacity(blocks.len());
+    for block in blocks {
+        match block.block_type.as_str() {
+            "table" => {
+                if block.table_rows.is_empty() {
+                    continue;
+                }
+                let max_cols = block
+                    .table_rows
+                    .iter()
+                    .map(|r| r.len())
+                    .max()
+                    .unwrap_or(1)
+                    .clamp(1, 63);
+                let col_w = 468.0 / max_cols as f32;
+                let mut rows = Vec::with_capacity(block.table_rows.len());
+                for r in &block.table_rows {
+                    let mut cells = Vec::with_capacity(max_cols);
+                    for c_idx in 0..max_cols {
+                        let txt = r.get(c_idx).map(String::as_str).unwrap_or("");
+                        cells.push(craft_wordmodel::Cell::with_text(txt));
+                    }
+                    rows.push(craft_wordmodel::Row {
+                        cells,
+                        ..Default::default()
+                    });
+                }
+                let table = craft_wordmodel::Table {
+                    grid: vec![col_w; max_cols],
+                    rows,
+                    ..Default::default()
+                };
+                new_body.push(Arc::new(WordBlock::Table(table)));
+            }
+            "image" => {
+                if let Some(ref key) = block.media_key {
+                    if let Some(img_obj) = existing_images.get(key) {
+                        let mut p = WordParagraph::new();
+                        p.text.push(craft_wordmodel::para::OBJ);
+                        p.runs.push(craft_wordmodel::Run {
+                            len: craft_wordmodel::para::OBJ.len_utf8(),
+                            props: craft_wordmodel::CharProps::default(),
+                        });
+                        p.objects.push(img_obj.clone());
+                        new_body.push(craft_wordmodel::para_block(p));
+                    }
+                }
+            }
+            _ => {
+                let mut p = WordParagraph::new();
+                for run in &block.runs {
+                    let clean: String = run
+                        .text
+                        .chars()
+                        .filter(|&c| c != craft_wordmodel::para::OBJ)
+                        .collect();
+                    if clean.is_empty() {
+                        continue;
+                    }
+                    let mut props = craft_wordmodel::CharProps::default();
+                    if run.bold {
+                        props.bold = Some(true);
+                    }
+                    if run.italic {
+                        props.italic = Some(true);
+                    }
+                    if run.underline {
+                        props.underline = Some(craft_wordmodel::props::Underline::Single);
+                    }
+                    if run.strikethrough {
+                        props.strike = Some(true);
+                    }
+                    if run.font_size_pt > 6.0 {
+                        props.size = Some(run.font_size_pt);
+                    }
+                    p.runs.push(craft_wordmodel::Run {
+                        len: clean.len(),
+                        props,
+                    });
+                    p.text.push_str(&clean);
+                }
+
+                if block.block_type == "heading" {
+                    let lvl = block.level.clamp(1, 6);
+                    p.props.outline_level = Some(lvl - 1);
+                    p.props.style = Some(format!("Heading{lvl}"));
+                } else if block.block_type == "list_item" {
+                    p.props.indent_left = Some(18.0 * f32::from(block.level + 1));
+                }
+
+                new_body.push(craft_wordmodel::para_block(p));
+            }
+        }
+    }
+
+    doc.body = new_body;
+    craft_docx::write(&doc).map_err(|e| format!("DOCX write error: {e}"))
+}
+
+/// Encode structured blocks into valid `.rtf` bytes strictly in volatile RAM.
+pub fn encode_rtf_in_memory(blocks: &[DocBlock]) -> Vec<u8> {
+    let mut rtf_blocks = Vec::with_capacity(blocks.len());
+    for block in blocks {
+        if block.block_type == "table" && !block.table_rows.is_empty() {
+            let max_cols = block
+                .table_rows
+                .iter()
+                .map(|r| r.len())
+                .max()
+                .unwrap_or(1)
+                .max(1);
+            let cell_width = (9360 / max_cols as i32).max(720);
+            let rows: Vec<Vec<craft_rtf::Cell>> = block
+                .table_rows
+                .iter()
+                .map(|r| {
+                    (0..max_cols)
+                        .map(|c| {
+                            let txt = r.get(c).cloned().unwrap_or_default();
+                            craft_rtf::Cell {
+                                right: cell_width * (c as i32 + 1),
+                                paras: vec![craft_rtf::Para {
+                                    runs: vec![craft_rtf::Run {
+                                        text: txt,
+                                        fmt: craft_rtf::CharFmt::default(),
+                                    }],
+                                    ..Default::default()
+                                }],
+                            }
+                        })
+                        .collect()
+                })
+                .collect();
+            rtf_blocks.push(craft_rtf::Block::Table(craft_rtf::Table { rows }));
+        } else {
+            let runs: Vec<craft_rtf::Run> = block
+                .runs
+                .iter()
+                .map(|r| craft_rtf::Run {
+                    text: r.text.clone(),
+                    fmt: craft_rtf::CharFmt {
+                        bold: r.bold,
+                        italic: r.italic,
+                        underline: r.underline,
+                        strike: r.strikethrough,
+                        half_points: if r.font_size_pt > 6.0 {
+                            Some((r.font_size_pt * 2.0).round() as u32)
+                        } else {
+                            None
+                        },
+                        ..Default::default()
+                    },
+                })
+                .collect();
+            let outline_level = if block.block_type == "heading" {
+                Some(block.level.clamp(1, 6) - 1)
+            } else {
+                None
+            };
+            rtf_blocks.push(craft_rtf::Block::Para(craft_rtf::Para {
+                runs,
+                outline_level,
+                ..Default::default()
+            }));
+        }
+    }
+
+    let doc = craft_rtf::Document {
+        blocks: rtf_blocks,
+        pictures_left_out: 0,
+    };
+    craft_rtf::write(&doc, "Helvetica").into_bytes()
+}
+
+/// Encode spreadsheet sheets into a valid `.xlsx` workbook strictly in volatile RAM.
+/// If `existing_xlsx` is provided, styles and workbook metadata are preserved.
+pub fn encode_xlsx_in_memory(
+    existing_xlsx: Option<&[u8]>,
+    sheets: &[SpreadsheetSheet],
+) -> Result<Vec<u8>, String> {
+    let mut doc = match existing_xlsx {
+        Some(orig) => XlsxDocument::read(orig, &XlsxLimits::default()).unwrap_or_default(),
+        None => XlsxDocument::default(),
+    };
+
+    if doc.workbook_part.is_empty() {
+        doc.workbook_part = "xl/workbook.xml".to_string();
+    }
+    doc.shared_strings.clear();
+
+    let mut new_entries = Vec::with_capacity(sheets.len().max(1));
+    let mut new_worksheets = Vec::with_capacity(sheets.len().max(1));
+
+    let effective_sheets: Vec<SpreadsheetSheet> = if sheets.is_empty() {
+        vec![SpreadsheetSheet {
+            name: "Sheet1".to_string(),
+            rows: vec![vec![String::new(); 4]],
+            truncated: false,
+        }]
+    } else {
+        sheets.to_vec()
+    };
+
+    for (idx, sheet) in effective_sheets.iter().enumerate() {
+        let sheet_num = (idx + 1) as u32;
+        let name = if sheet.name.trim().is_empty() {
+            format!("Sheet{sheet_num}")
+        } else {
+            sheet.name.trim().to_string()
+        };
+        let part_path = format!("xl/worksheets/sheet{sheet_num}.xml");
+
+        new_entries.push(craft_xlsx::SheetEntry {
+            name,
+            sheet_id: sheet_num,
+            visibility: craft_xlsx::Visibility::Visible,
+            rel_id: format!("rId{sheet_num}"),
+            kind: craft_xlsx::SheetKind::Worksheet,
+            part: Some(part_path),
+        });
+
+        let mut ws = doc
+            .worksheets
+            .get(idx)
+            .and_then(|o| o.clone())
+            .unwrap_or_default();
+        ws.rows.clear();
+
+        for (r_idx, row_vals) in sheet.rows.iter().enumerate() {
+            let mut cells = Vec::new();
+            for (c_idx, raw_val) in row_vals.iter().enumerate() {
+                if raw_val.is_empty() {
+                    continue;
+                }
+                let cell_value = parse_xlsx_cell_value(raw_val);
+                cells.push(craft_xlsx::Cell {
+                    at: craft_xlsx::CellRef::new(r_idx as u32, c_idx as u32),
+                    value: cell_value,
+                    ..Default::default()
+                });
+            }
+            if !cells.is_empty() {
+                ws.rows.push(craft_xlsx::Row {
+                    index: r_idx as u32,
+                    cells,
+                    ..Default::default()
+                });
+            }
+        }
+        new_worksheets.push(Some(ws));
+    }
+
+    doc.workbook.sheets = new_entries;
+    doc.worksheets = new_worksheets;
+    doc.write().map_err(|e| format!("XLSX write error: {e}"))
+}
+
+fn parse_xlsx_cell_value(raw: &str) -> CellValue {
+    let trimmed = raw.trim();
+    if trimmed.eq_ignore_ascii_case("TRUE") {
+        return CellValue::Bool(true);
+    }
+    if trimmed.eq_ignore_ascii_case("FALSE") {
+        return CellValue::Bool(false);
+    }
+    if let Ok(num) = trimmed.parse::<f64>() {
+        if num.is_finite() {
+            return CellValue::Number(num);
+        }
+    }
+    CellValue::Inline(craft_xlsx::StringItem {
+        text: Arc::from(raw),
+        ..Default::default()
+    })
+}
+
+/// Update slide shape text boxes and speaker notes inside an existing `.pptx`
+/// presentation strictly in volatile RAM while preserving themes, layouts, and media.
+pub fn update_pptx_in_memory(
+    existing_pptx: &[u8],
+    edits: &[SlideEditPayload],
+) -> Result<Vec<u8>, String> {
+    let mut pres = craft_pptx::import(existing_pptx, &craft_pptx::Plain)
+        .map_err(|e| format!("PPTX parse error: {e}"))?;
+
+    for edit in edits {
+        let Some(slide_arc) = pres.slides.get_mut(edit.slide_index as usize) else {
+            continue;
+        };
+        let slide = Arc::make_mut(slide_arc);
+        let mut text_cursor = 0usize;
+        apply_pptx_shape_texts(&mut slide.shapes, &edit.shape_texts, &mut text_cursor);
+        slide.notes = craft_pptx::TextBody::from_text(&edit.notes);
+    }
+
+    craft_pptx::export(&pres, &craft_pptx::Plain).map_err(|e| format!("PPTX write error: {e}"))
+}
+
+fn apply_pptx_shape_texts(shapes: &mut [Shape], texts: &[String], cursor: &mut usize) {
+    for shape in shapes {
+        if shape.hidden {
+            continue;
+        }
+        if let Some(ref mut body) = shape.text {
+            if !body.text().trim().is_empty() {
+                if let Some(updated) = texts.get(*cursor) {
+                    *body = craft_pptx::TextBody::from_text(updated);
+                }
+                *cursor += 1;
+            }
+        }
+        if let ShapeKind::Group { children, .. } = &mut shape.kind {
+            apply_pptx_shape_texts(children, texts, cursor);
+        }
     }
 }
 
@@ -750,5 +1121,70 @@ startxref\n\
             .as_ref()
             .expect("rendered PNG page");
         assert_eq!(&png[..8], &[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
+    }
+
+    #[test]
+    fn encodes_and_roundtrips_docx_rtf_and_xlsx_strictly_in_memory() {
+        let blocks = vec![
+            DocBlock {
+                block_type: "heading".into(),
+                level: 1,
+                runs: vec![DocTextRun {
+                    text: "Forensic Case Summary".into(),
+                    bold: true,
+                    italic: false,
+                    underline: false,
+                    strikethrough: false,
+                    font_size_pt: 0.0,
+                }],
+                table_rows: vec![],
+                image_bytes: None,
+                media_key: None,
+            },
+            DocBlock {
+                block_type: "table".into(),
+                level: 0,
+                runs: vec![],
+                table_rows: vec![
+                    vec!["Exhibit".into(), "SHA-256".into()],
+                    vec!["USB-01".into(), "9f86d081".into()],
+                ],
+                image_bytes: None,
+                media_key: None,
+            },
+        ];
+
+        // DOCX create & roundtrip
+        let docx_bytes = encode_docx_in_memory(None, "Case 01", &blocks).expect("encode docx");
+        let parsed_docx =
+            render_document_in_memory("case.docx", "application/octet-stream", &docx_bytes)
+                .expect("read docx");
+        assert_eq!(parsed_docx.kind, "word");
+        assert_eq!(parsed_docx.blocks.len(), 2);
+        assert_eq!(parsed_docx.blocks[1].table_rows[1][0], "USB-01");
+
+        // RTF create & roundtrip
+        let rtf_bytes = encode_rtf_in_memory(&blocks);
+        let parsed_rtf =
+            render_document_in_memory("case.rtf", "application/rtf", &rtf_bytes).expect("read rtf");
+        assert_eq!(parsed_rtf.kind, "word");
+        assert_eq!(parsed_rtf.blocks[0].runs[0].text, "Forensic Case Summary");
+
+        // XLSX create & roundtrip
+        let sheets = vec![SpreadsheetSheet {
+            name: "Evidence".into(),
+            rows: vec![
+                vec!["ID".into(), "SizeKB".into(), "Verified".into()],
+                vec!["EV-01".into(), "420".into(), "TRUE".into()],
+            ],
+            truncated: false,
+        }];
+        let xlsx_bytes = encode_xlsx_in_memory(None, &sheets).expect("encode xlsx");
+        let parsed_xlsx =
+            render_document_in_memory("evidence.xlsx", "application/octet-stream", &xlsx_bytes)
+                .expect("read xlsx");
+        assert_eq!(parsed_xlsx.kind, "spreadsheet");
+        assert_eq!(parsed_xlsx.sheets[0].name, "Evidence");
+        assert_eq!(parsed_xlsx.sheets[0].rows[1], vec!["EV-01", "420", "TRUE"]);
     }
 }

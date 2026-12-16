@@ -512,6 +512,122 @@ class VaultController extends Notifier<VaultAppState> {
     }
   }
 
+  /// Creates or updates an encrypted `.docx` or `.rtf` document strictly in RAM.
+  Future<VaultItem?> saveWordDocument({
+    String? existingId,
+    required String filename,
+    required String format,
+    required List<DocBlock> blocks,
+    List<String> tags = const <String>[],
+  }) async {
+    try {
+      final meta = await _bridge.saveVaultWordDocument(
+        existingId: existingId,
+        filename: filename,
+        format: format,
+        blocks: blocks,
+        tags: tags,
+      );
+      state = state.copyWith(
+        items: _bridge.listVaultItems(),
+        lastStatusMessage:
+            'Encrypted "${meta.originalFilename}" strictly in RAM (ArtCraft)',
+        clearErrorMessage: true,
+      );
+      return meta;
+    } catch (e) {
+      state = state.copyWith(errorMessage: 'Save document failed: $e');
+      return null;
+    }
+  }
+
+  /// Creates or updates an encrypted `.xlsx` workbook strictly in RAM.
+  Future<VaultItem?> saveSpreadsheet({
+    String? existingId,
+    required String filename,
+    required List<SpreadsheetSheet> sheets,
+    List<String> tags = const <String>[],
+  }) async {
+    try {
+      final meta = await _bridge.saveVaultSpreadsheet(
+        existingId: existingId,
+        filename: filename,
+        sheets: sheets,
+        tags: tags,
+      );
+      state = state.copyWith(
+        items: _bridge.listVaultItems(),
+        lastStatusMessage:
+            'Encrypted "${meta.originalFilename}" strictly in RAM (ArtCraft)',
+        clearErrorMessage: true,
+      );
+      return meta;
+    } catch (e) {
+      state = state.copyWith(errorMessage: 'Save spreadsheet failed: $e');
+      return null;
+    }
+  }
+
+  /// Updates `.pptx` slide text boxes and speaker notes strictly in RAM.
+  Future<VaultItem?> savePresentation({
+    required String itemId,
+    required List<SlideEdit> edits,
+  }) async {
+    try {
+      final meta = await _bridge.saveVaultPresentation(
+        itemId: itemId,
+        edits: edits,
+      );
+      state = state.copyWith(
+        items: _bridge.listVaultItems(),
+        lastStatusMessage:
+            'Encrypted "${meta.originalFilename}" slides in RAM (ArtCraft)',
+        clearErrorMessage: true,
+      );
+      return meta;
+    } catch (e) {
+      state = state.copyWith(errorMessage: 'Save presentation failed: $e');
+      return null;
+    }
+  }
+
+  /// Break-glass plaintext export gated by mandatory 6-digit Session PIN in Rust.
+  /// If 3 wrong PINs are entered, Rust automatically purges RAM and this controller
+  /// immediately transitions to `COLD_LOCKED`.
+  Future<int?> exportItemPlaintext({
+    required String itemId,
+    required String sessionPin,
+    required String destinationPath,
+  }) async {
+    try {
+      final written = await _bridge.exportVaultItemPlaintext(
+        itemId: itemId,
+        sessionPin: sessionPin,
+        destinationPath: destinationPath,
+      );
+      _appendBleAudit('BREAK-GLASS EXPORT: $written bytes -> $destinationPath');
+      state = state.copyWith(
+        lastStatusMessage:
+            'Exported decrypted copy ($written bytes) to $destinationPath',
+        clearErrorMessage: true,
+      );
+      return written;
+    } catch (e) {
+      final runtime = _bridge.getVaultStatus();
+      if (!runtime.isUnlocked) {
+        await triggerImmediateColdLock(
+          reason: '3 failed PIN attempts during Export - RAM deterministically purged',
+        );
+        return null;
+      }
+      state = state.copyWith(
+        failedPinAttempts: runtime.failedPinAttempts,
+        errorMessage: 'Export blocked: $e',
+      );
+      return null;
+    }
+  }
+
   Future<void> deleteItem(String itemId) async {
     try {
       await _bridge.deleteVaultItem(itemId);

@@ -323,6 +323,14 @@ pub struct DocBlockDto {
     pub runs: Vec<DocTextRunDto>,
     pub table_rows: Vec<Vec<String>>,
     pub image_bytes: Option<Vec<u8>>,
+    pub media_key: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct SlideEditDto {
+    pub slide_index: u32,
+    pub shape_texts: Vec<String>,
+    pub notes: String,
 }
 
 #[derive(Debug, Clone)]
@@ -377,6 +385,7 @@ pub fn render_vault_document_in_memory(item_id: String) -> Result<RenderedDocume
                         .collect(),
                     table_rows: b.table_rows,
                     image_bytes: b.image_bytes,
+                    media_key: b.media_key,
                 })
                 .collect(),
             sheets: doc
@@ -400,6 +409,90 @@ pub fn render_vault_pdf_page_in_memory(
     manager()
         .render_item_pdf_page_in_memory(&item_id, page_index, scale)
         .map(|mut z| std::mem::take(&mut *z))
+        .map_err(|e| e.to_string())
+}
+
+pub fn save_vault_word_document(
+    existing_id: Option<String>,
+    filename: String,
+    format: String,
+    blocks: Vec<DocBlockDto>,
+    tags: Vec<String>,
+) -> Result<VaultItemMetaDto, String> {
+    let rust_blocks: Vec<crate::doc_viewer::DocBlock> = blocks
+        .into_iter()
+        .map(|b| crate::doc_viewer::DocBlock {
+            block_type: b.block_type,
+            level: b.level,
+            runs: b
+                .runs
+                .into_iter()
+                .map(|r| crate::doc_viewer::DocTextRun {
+                    text: r.text,
+                    bold: r.bold,
+                    italic: r.italic,
+                    underline: r.underline,
+                    strikethrough: r.strikethrough,
+                    font_size_pt: r.font_size_pt,
+                })
+                .collect(),
+            table_rows: b.table_rows,
+            image_bytes: None,
+            media_key: b.media_key,
+        })
+        .collect();
+    manager()
+        .save_word_document_in_memory(existing_id, filename, &format, &rust_blocks, tags)
+        .map(VaultItemMetaDto::from)
+        .map_err(|e| e.to_string())
+}
+
+pub fn save_vault_spreadsheet(
+    existing_id: Option<String>,
+    filename: String,
+    sheets: Vec<SpreadsheetSheetDto>,
+    tags: Vec<String>,
+) -> Result<VaultItemMetaDto, String> {
+    let rust_sheets: Vec<crate::doc_viewer::SpreadsheetSheet> = sheets
+        .into_iter()
+        .map(|s| crate::doc_viewer::SpreadsheetSheet {
+            name: s.name,
+            rows: s.rows,
+            truncated: s.truncated,
+        })
+        .collect();
+    manager()
+        .save_spreadsheet_in_memory(existing_id, filename, &rust_sheets, tags)
+        .map(VaultItemMetaDto::from)
+        .map_err(|e| e.to_string())
+}
+
+pub fn save_vault_presentation(
+    item_id: String,
+    edits: Vec<SlideEditDto>,
+) -> Result<VaultItemMetaDto, String> {
+    let rust_edits: Vec<crate::doc_viewer::SlideEditPayload> = edits
+        .into_iter()
+        .map(|e| crate::doc_viewer::SlideEditPayload {
+            slide_index: e.slide_index,
+            shape_texts: e.shape_texts,
+            notes: e.notes,
+        })
+        .collect();
+    manager()
+        .save_presentation_in_memory(item_id, &rust_edits)
+        .map(VaultItemMetaDto::from)
+        .map_err(|e| e.to_string())
+}
+
+pub fn export_vault_item_plaintext(
+    item_id: String,
+    session_pin: String,
+    destination_path: String,
+) -> Result<u64, String> {
+    let session_pin = Zeroizing::new(session_pin);
+    manager()
+        .export_item_plaintext(&item_id, &session_pin, Path::new(&destination_path))
         .map_err(|e| e.to_string())
 }
 

@@ -14,10 +14,12 @@ rootProject.layout.buildDirectory.value(newBuildDir)
 subprojects {
     val newSubprojectBuildDir: Directory = newBuildDir.dir(project.name)
     project.layout.buildDirectory.value(newSubprojectBuildDir)
-    plugins.withId("com.android.library") {
-        extensions.configure<com.android.build.api.dsl.LibraryExtension> {
-            if ((compileSdk ?: 0) < 36) {
-                compileSdk = 36
+    afterEvaluate {
+        plugins.withId("com.android.library") {
+            extensions.configure<com.android.build.api.dsl.LibraryExtension> {
+                if ((compileSdk ?: 0) < 36) {
+                    compileSdk = 36
+                }
             }
         }
     }

@@ -10,6 +10,7 @@ import 'package:yatavault/data/services/ble_proximity_service.dart';
 import 'package:yatavault/data/services/dead_mans_switch_controller.dart';
 import 'package:yatavault/domain/models/vault_models.dart';
 import 'package:yatavault/ui/screens/note_editor_screen.dart';
+import 'package:yatavault/ui/screens/office_editor_screen.dart';
 import 'package:yatavault/ui/screens/secure_camera_screen.dart';
 import 'package:yatavault/ui/screens/secure_viewer_screen.dart';
 
@@ -301,6 +302,30 @@ class _VaultHomeScreenState extends ConsumerState<VaultHomeScreen> {
                     },
                     icon: const Icon(Icons.camera_alt_rounded, size: 18),
                     label: const Text('Secure Camera'),
+                  ),
+                  OutlinedButton.icon(
+                    key: const Key('new_docx_btn'),
+                    onPressed: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<bool>(
+                          builder: (_) => const WordDocumentEditorScreen(),
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.article_outlined, size: 18),
+                    label: const Text('New Doc'),
+                  ),
+                  OutlinedButton.icon(
+                    key: const Key('new_xlsx_btn'),
+                    onPressed: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<bool>(
+                          builder: (_) => const SpreadsheetEditorScreen(),
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.grid_on_rounded, size: 18),
+                    label: const Text('New Sheet'),
                   ),
                   OutlinedButton.icon(
                     key: const Key('import_file_btn'),

@@ -214,6 +214,68 @@ class FakeVaultCryptoBridge implements VaultCryptoBridge {
   }
 
   @override
+  Future<VaultItem> saveVaultWordDocument({
+    String? existingId,
+    required String filename,
+    required String format,
+    required List<DocBlock> blocks,
+    List<String> tags = const <String>[],
+  }) {
+    return putVaultItem(
+      existingId: existingId,
+      originalFilename: filename,
+      mimeType: format == 'rtf'
+          ? 'application/rtf'
+          : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      category: VaultItemCategory.document,
+      plaintextBytes: Uint8List(8),
+      tags: tags,
+    );
+  }
+
+  @override
+  Future<VaultItem> saveVaultSpreadsheet({
+    String? existingId,
+    required String filename,
+    required List<SpreadsheetSheet> sheets,
+    List<String> tags = const <String>[],
+  }) {
+    return putVaultItem(
+      existingId: existingId,
+      originalFilename: filename,
+      mimeType:
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      category: VaultItemCategory.document,
+      plaintextBytes: Uint8List(8),
+      tags: tags,
+    );
+  }
+
+  @override
+  Future<VaultItem> saveVaultPresentation({
+    required String itemId,
+    required List<SlideEdit> edits,
+  }) async {
+    final existing = _items[itemId];
+    if (existing == null) throw StateError('Item not found');
+    return existing;
+  }
+
+  @override
+  Future<int> exportVaultItemPlaintext({
+    required String itemId,
+    required String sessionPin,
+    required String destinationPath,
+  }) async {
+    if (!await verifySessionPin(sessionPin)) {
+      throw StateError('InvalidCredentials');
+    }
+    final bytes = _blobs[itemId];
+    if (bytes == null) throw StateError('Item not found');
+    return bytes.length;
+  }
+
+  @override
   Future<void> deleteVaultItem(String itemId) async {
     if (!unlocked) throw StateError('Vault locked');
     _items.remove(itemId);

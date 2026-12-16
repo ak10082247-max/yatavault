@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `manager`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`
 
 BleGattSpecDto bleGattSpec() =>
     RustLib.instance.api.crateApiVaultApiBleGattSpec();
@@ -86,6 +86,41 @@ Future<Uint8List> renderVaultPdfPageInMemory(
         required double scale}) =>
     RustLib.instance.api.crateApiVaultApiRenderVaultPdfPageInMemory(
         itemId: itemId, pageIndex: pageIndex, scale: scale);
+
+Future<VaultItemMetaDto> saveVaultWordDocument(
+        {String? existingId,
+        required String filename,
+        required String format,
+        required List<DocBlockDto> blocks,
+        required List<String> tags}) =>
+    RustLib.instance.api.crateApiVaultApiSaveVaultWordDocument(
+        existingId: existingId,
+        filename: filename,
+        format: format,
+        blocks: blocks,
+        tags: tags);
+
+Future<VaultItemMetaDto> saveVaultSpreadsheet(
+        {String? existingId,
+        required String filename,
+        required List<SpreadsheetSheetDto> sheets,
+        required List<String> tags}) =>
+    RustLib.instance.api.crateApiVaultApiSaveVaultSpreadsheet(
+        existingId: existingId, filename: filename, sheets: sheets, tags: tags);
+
+Future<VaultItemMetaDto> saveVaultPresentation(
+        {required String itemId, required List<SlideEditDto> edits}) =>
+    RustLib.instance.api
+        .crateApiVaultApiSaveVaultPresentation(itemId: itemId, edits: edits);
+
+Future<BigInt> exportVaultItemPlaintext(
+        {required String itemId,
+        required String sessionPin,
+        required String destinationPath}) =>
+    RustLib.instance.api.crateApiVaultApiExportVaultItemPlaintext(
+        itemId: itemId,
+        sessionPin: sessionPin,
+        destinationPath: destinationPath);
 
 Future<void> deleteVaultItem({required String itemId}) =>
     RustLib.instance.api.crateApiVaultApiDeleteVaultItem(itemId: itemId);
@@ -225,6 +260,7 @@ class DocBlockDto {
   final List<DocTextRunDto> runs;
   final List<List<String>> tableRows;
   final Uint8List? imageBytes;
+  final String? mediaKey;
 
   const DocBlockDto({
     required this.blockType,
@@ -232,6 +268,7 @@ class DocBlockDto {
     required this.runs,
     required this.tableRows,
     this.imageBytes,
+    this.mediaKey,
   });
 
   @override
@@ -240,7 +277,8 @@ class DocBlockDto {
       level.hashCode ^
       runs.hashCode ^
       tableRows.hashCode ^
-      imageBytes.hashCode;
+      imageBytes.hashCode ^
+      mediaKey.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -251,7 +289,8 @@ class DocBlockDto {
           level == other.level &&
           runs == other.runs &&
           tableRows == other.tableRows &&
-          imageBytes == other.imageBytes;
+          imageBytes == other.imageBytes &&
+          mediaKey == other.mediaKey;
 }
 
 class DocTextRunDto {
@@ -330,6 +369,31 @@ class RenderedDocumentDto {
           pageCount == other.pageCount &&
           blocks == other.blocks &&
           sheets == other.sheets;
+}
+
+class SlideEditDto {
+  final int slideIndex;
+  final List<String> shapeTexts;
+  final String notes;
+
+  const SlideEditDto({
+    required this.slideIndex,
+    required this.shapeTexts,
+    required this.notes,
+  });
+
+  @override
+  int get hashCode =>
+      slideIndex.hashCode ^ shapeTexts.hashCode ^ notes.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SlideEditDto &&
+          runtimeType == other.runtimeType &&
+          slideIndex == other.slideIndex &&
+          shapeTexts == other.shapeTexts &&
+          notes == other.notes;
 }
 
 class SpreadsheetSheetDto {

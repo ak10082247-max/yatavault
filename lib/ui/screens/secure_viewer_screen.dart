@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:yatavault/core/security/volatile_memory_registry.dart';
@@ -8,6 +9,7 @@ import 'package:yatavault/core/theme/app_theme.dart';
 import 'package:yatavault/data/services/dead_mans_switch_controller.dart';
 import 'package:yatavault/domain/models/vault_models.dart';
 import 'package:yatavault/ui/screens/note_editor_screen.dart';
+import 'package:yatavault/ui/screens/office_editor_screen.dart';
 
 /// On-the-fly in-memory viewer for decrypted vault files.
 ///
@@ -179,6 +181,155 @@ class _SecureViewerScreenState extends ConsumerState<SecureViewerScreen>
     super.dispose();
   }
 
+  bool get _canEditInMemory {
+    if (_loading) return false;
+    if (widget.item.category == VaultItemCategory.note &&
+        _plaintextBuffer != null) {
+      return true;
+    }
+    final kind = _renderedDoc?.kind;
+    return kind == 'word' || kind == 'spreadsheet' || kind == 'presentation';
+  }
+
+  Future<void> _openEditor() async {
+    bool? updated;
+    if (widget.item.category == VaultItemCategory.note &&
+        _plaintextBuffer != null) {
+      final text = utf8.decode(_plaintextBuffer!, allowMalformed: true);
+      updated = await Navigator.of(context).push<bool>(
+        MaterialPageRoute<bool>(
+          builder: (_) => NoteEditorScreen(
+            existingItem: widget.item,
+            initialBody: text,
+          ),
+        ),
+      );
+    } else if (_renderedDoc?.kind == 'word') {
+      final isRtf =
+          widget.item.originalFilename.toLowerCase().endsWith('.rtf') ||
+              widget.item.mimeType.toLowerCase() == 'application/rtf';
+      updated = await Navigator.of(context).push<bool>(
+        MaterialPageRoute<bool>(
+          builder: (_) => WordDocumentEditorScreen(
+            existingItem: widget.item,
+            initialBlocks: _renderedDoc!.blocks,
+            format: isRtf ? 'rtf' : 'docx',
+          ),
+        ),
+      );
+    } else if (_renderedDoc?.kind == 'spreadsheet') {
+      updated = await Navigator.of(context).push<bool>(
+        MaterialPageRoute<bool>(
+          builder: (_) => SpreadsheetEditorScreen(
+            existingItem: widget.item,
+            initialSheets: _renderedDoc!.sheets,
+          ),
+        ),
+      );
+    } else if (_renderedDoc?.kind == 'presentation') {
+      updated = await Navigator.of(context).push<bool>(
+        MaterialPageRoute<bool>(
+          builder: (_) => PresentationEditorScreen(
+            item: widget.item,
+            initialBlocks: _renderedDoc!.blocks,
+          ),
+        ),
+      );
+    }
+
+    if (updated == true && mounted) {
+      _zeroAllBuffers();
+      await _decryptIntoRam();
+    }
+  }
+
+  Future<void> _exportDecryptedCopy() async {
+    final pinCtrl = TextEditingController();
+    final confirmedPin = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        icon: const Icon(
+          Icons.warning_amber_rounded,
+          color: YataColors.statusColdLock,
+          size: 32,
+        ),
+        title: const Text('Break-Glass Plaintext Export'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text(
+              'Exporting "${widget.item.originalFilename}" writes an UNENCRYPTED copy outside YataVault.\n\n'
+              'Forensic warning: SSD NAND wear-leveling, OS indexes, and cloud-synced folders (such as OneDrive or Desktop) may retain plaintext copies even after deletion. Prefer an offline USB drive.',
+              style: const TextStyle(fontSize: 12.5, height: 1.4),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: pinCtrl,
+              keyboardType: TextInputType.number,
+              obscureText: true,
+              maxLength: 6,
+              autofocus: true,
+              decoration: const InputDecoration(
+                labelText: 'Re-enter 6-Digit Session PIN to Authorize',
+              ),
+            ),
+          ],
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: YataColors.statusColdLock,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(ctx, pinCtrl.text.trim()),
+            child: const Text('Authorize & Choose Path'),
+          ),
+        ],
+      ),
+    );
+    pinCtrl.clear();
+    pinCtrl.dispose();
+
+    if (confirmedPin == null || confirmedPin.isEmpty || !mounted) return;
+
+    final savePath = await FilePicker.platform.saveFile(
+      dialogTitle: 'Export Decrypted Copy (Breaks Air-Gap)',
+      fileName: widget.item.originalFilename,
+    );
+    if (savePath == null || !mounted) return;
+
+    final bytes = await ref
+        .read(vaultControllerProvider.notifier)
+        .exportItemPlaintext(
+          itemId: widget.item.id,
+          sessionPin: confirmedPin,
+          destinationPath: savePath,
+        );
+
+    if (!mounted) return;
+    if (bytes != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Exported unencrypted copy ($bytes bytes) to $savePath',
+          ),
+        ),
+      );
+    } else {
+      final err = ref.read(vaultControllerProvider).errorMessage;
+      if (err != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(err)),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     ref.listen<VaultLockState>(
@@ -201,28 +352,19 @@ class _SecureViewerScreenState extends ConsumerState<SecureViewerScreen>
       appBar: AppBar(
         title: Text(widget.item.originalFilename),
         actions: <Widget>[
-          if (widget.item.category == VaultItemCategory.note &&
-              _plaintextBuffer != null)
+          if (_canEditInMemory)
             IconButton(
-              tooltip: 'Edit Note',
+              key: const Key('viewer_edit_btn'),
+              tooltip: 'Edit In-Memory (Air-Gapped)',
               icon: const Icon(Icons.edit_note_rounded),
-              onPressed: () async {
-                final text =
-                    utf8.decode(_plaintextBuffer!, allowMalformed: true);
-                final updated = await Navigator.of(context).push<bool>(
-                  MaterialPageRoute<bool>(
-                    builder: (_) => NoteEditorScreen(
-                      existingItem: widget.item,
-                      initialBody: text,
-                    ),
-                  ),
-                );
-                if (updated == true && mounted) {
-                  _zeroAllBuffers();
-                  await _decryptIntoRam();
-                }
-              },
+              onPressed: _openEditor,
             ),
+          IconButton(
+            key: const Key('viewer_export_btn'),
+            tooltip: 'Export Decrypted Copy (PIN Required)',
+            icon: const Icon(Icons.file_download_outlined),
+            onPressed: _exportDecryptedCopy,
+          ),
         ],
       ),
       body: Column(
@@ -386,6 +528,27 @@ class _SecureViewerScreenState extends ConsumerState<SecureViewerScreen>
             color: YataColors.accentPrimary,
             fontSize: 15,
             fontWeight: FontWeight.w700,
+          ),
+        ),
+      );
+    }
+
+    if (block.blockType == 'speaker_notes') {
+      return Container(
+        width: double.infinity,
+        margin: const EdgeInsets.only(top: 6, bottom: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: YataColors.bgVoid,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: YataColors.borderSubtle),
+        ),
+        child: SelectableText(
+          'Speaker Notes: ${block.runs.map((r) => r.text).join()}',
+          style: const TextStyle(
+            color: YataColors.textSecondary,
+            fontSize: 12.5,
+            fontStyle: FontStyle.italic,
           ),
         ),
       );
