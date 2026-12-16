@@ -1,0 +1,331 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:yatavault/data/services/vault_bridge_service.dart';
+import 'package:yatavault/domain/models/vault_models.dart';
+
+/// Deterministic in-memory test double for [VaultCryptoBridge] used by unit
+/// and widget tests. Mirrors the exact security semantics of `yatavault_core`
+/// (including 3-strike PIN auto-purge, monotonic BLE sequence anti-replay,
+/// and deterministic RAM wipe on `lockVault`).
+class FakeVaultCryptoBridge implements VaultCryptoBridge {
+  bool vaultCreatedOnDisk = false;
+  bool unlocked = false;
+  String? storedMnemonic;
+  String? storedPin;
+  SecurityPolicy policy = const SecurityPolicy();
+  int failedPins = 0;
+
+  bool blePaired = false;
+  bool bleSimulatorMode = false;
+  String? bleDeviceName;
+  int _nextSeq = 1;
+  int _lastRxSeq = 0;
+
+  final Map<String, VaultItem> _items = <String, VaultItem>{};
+  final Map<String, Uint8List> _blobs = <String, Uint8List>{};
+
+  static const String sample24WordMnemonic =
+      'abandon abandon abandon abandon abandon abandon abandon abandon '
+      'abandon abandon abandon abandon abandon abandon abandon abandon '
+      'abandon abandon abandon abandon abandon abandon abandon art';
+
+  static const String sample12WordMnemonic =
+      'abandon abandon abandon abandon abandon abandon abandon abandon '
+      'abandon abandon abandon about';
+
+  @override
+  BleGattSpecification bleGattSpec() => BleGattSpecification.defaultV1;
+
+  @override
+  String generateBip39Mnemonic(int wordCount) {
+    return wordCount == 12 ? sample12WordMnemonic : sample24WordMnemonic;
+  }
+
+  @override
+  bool validateBip39Mnemonic(String phrase) {
+    final words = phrase.trim().split(RegExp(r'\s+'));
+    return words.length == 12 || words.length == 24;
+  }
+
+  @override
+  bool vaultExists(String vaultDir) => vaultCreatedOnDisk;
+
+  @override
+  BridgeVaultStatus getVaultStatus() {
+    return BridgeVaultStatus(
+      isUnlocked: unlocked,
+      vaultId: unlocked ? 'fake-vault-uuid-0001' : null,
+      keyFingerprint: unlocked ? 'A1B2C3D4E5F60708' : null,
+      itemCount: unlocked ? _items.length : 0,
+      blePaired: unlocked && blePaired,
+      bleSimulatorMode: unlocked && bleSimulatorMode,
+      bleDeviceName: unlocked ? bleDeviceName : null,
+      failedPinAttempts: unlocked ? failedPins : 0,
+    );
+  }
+
+  @override
+  Future<BridgeVaultStatus> createVault({
+    required String vaultDir,
+    required String mnemonic,
+    required String sessionPin,
+    required SecurityPolicy policy,
+  }) async {
+    if (!validateBip39Mnemonic(mnemonic)) {
+      throw StateError('Invalid BIP-39 mnemonic');
+    }
+    if (!RegExp(r'^\d{6}$').hasMatch(sessionPin)) {
+      throw StateError('Invalid 6-digit PIN');
+    }
+    vaultCreatedOnDisk = true;
+    storedMnemonic = mnemonic.trim();
+    storedPin = sessionPin;
+    this.policy = policy;
+    unlocked = true;
+    failedPins = 0;
+    return getVaultStatus();
+  }
+
+  @override
+  Future<BridgeVaultStatus> unlockVault({
+    required String vaultDir,
+    required String mnemonic,
+  }) async {
+    if (!vaultCreatedOnDisk) throw StateError('Vault not found');
+    if (mnemonic.trim() != storedMnemonic) {
+      throw StateError('Invalid seed phrase');
+    }
+    unlocked = true;
+    failedPins = 0;
+    return getVaultStatus();
+  }
+
+  @override
+  void lockVault() {
+    unlocked = false;
+    failedPins = 0;
+  }
+
+  @override
+  Future<bool> verifySessionPin(String pin) async {
+    if (!unlocked) throw StateError('Vault locked');
+    if (pin == storedPin) {
+      failedPins = 0;
+      return true;
+    }
+    failedPins += 1;
+    if (failedPins >= 3) {
+      unlocked = false;
+    }
+    return false;
+  }
+
+  @override
+  Future<void> updateSessionPin(String newPin) async {
+    if (!unlocked) throw StateError('Vault locked');
+    if (!RegExp(r'^\d{6}$').hasMatch(newPin)) {
+      throw StateError('Invalid PIN format');
+    }
+    storedPin = newPin;
+  }
+
+  @override
+  SecurityPolicy getVaultPolicy() {
+    if (!unlocked) throw StateError('Vault locked');
+    return policy;
+  }
+
+  @override
+  Future<SecurityPolicy> updateVaultPolicy(SecurityPolicy policy) async {
+    if (!unlocked) throw StateError('Vault locked');
+    this.policy = policy.copyWith(
+      gracePeriodSeconds: policy.gracePeriodSeconds.clamp(15, 30),
+    );
+    return this.policy;
+  }
+
+  @override
+  List<VaultItem> listVaultItems() {
+    if (!unlocked) throw StateError('Vault locked');
+    return _items.values.toList()
+      ..sort((a, b) => b.updatedAtMs.compareTo(a.updatedAtMs));
+  }
+
+  @override
+  Future<VaultItem> putVaultItem({
+    String? existingId,
+    required String originalFilename,
+    required String mimeType,
+    required VaultItemCategory category,
+    required Uint8List plaintextBytes,
+    List<String> tags = const <String>[],
+  }) async {
+    if (!unlocked) throw StateError('Vault locked');
+    final id = existingId ?? '00000000-0000-4000-8000-${(_items.length + 1).toString().padLeft(12, '0')}';
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final meta = VaultItem(
+      id: id,
+      originalFilename: originalFilename,
+      mimeType: mimeType,
+      category: category,
+      sizeBytes: plaintextBytes.length,
+      sha256Hex: 'deadbeef0123456789abcdef0123456789abcdef0123456789abcdef01234567',
+      createdAtMs: _items[id]?.createdAtMs ?? now,
+      updatedAtMs: now,
+      tags: tags,
+    );
+    _items[id] = meta;
+    _blobs[id] = Uint8List.fromList(plaintextBytes);
+    return meta;
+  }
+
+  @override
+  Future<Uint8List> readVaultItemInMemory(String itemId) async {
+    if (!unlocked) throw StateError('Vault locked');
+    final bytes = _blobs[itemId];
+    if (bytes == null) throw StateError('Item not found');
+    return Uint8List.fromList(bytes);
+  }
+
+  @override
+  Future<void> deleteVaultItem(String itemId) async {
+    if (!unlocked) throw StateError('Vault locked');
+    _items.remove(itemId);
+    _blobs.remove(itemId);
+  }
+
+  @override
+  Future<String> pairBleToken({
+    required String deviceId,
+    required String deviceName,
+    required bool simulatorMode,
+    String? customSecretHex,
+  }) async {
+    if (!unlocked) throw StateError('Vault locked');
+    blePaired = true;
+    bleSimulatorMode = simulatorMode;
+    bleDeviceName = deviceName;
+    _nextSeq = 1;
+    _lastRxSeq = 0;
+    return customSecretHex ?? ('ab' * 32);
+  }
+
+  @override
+  Future<void> unpairBleToken() async {
+    if (!unlocked) throw StateError('Vault locked');
+    blePaired = false;
+    bleSimulatorMode = false;
+    bleDeviceName = null;
+  }
+
+  @override
+  Uint8List bleIssueChallenge() {
+    if (!unlocked || !blePaired) throw StateError('BLE unavailable');
+    final seq = _nextSeq++;
+    final pkt = Uint8List(22);
+    pkt[0] = 0x01;
+    pkt[1] = 0x01;
+    ByteData.sublistView(pkt).setUint32(2, seq, Endian.little);
+    return pkt;
+  }
+
+  @override
+  Uint8List bleSimulatorRespondHeartbeat({
+    required Uint8List challengePacket,
+    required int batteryPct,
+    required int rssiDbm,
+  }) {
+    final seq = ByteData.sublistView(challengePacket).getUint32(2, Endian.little);
+    final resp = Uint8List(48);
+    resp[0] = 0x01;
+    resp[1] = 0x01;
+    ByteData.sublistView(resp).setUint32(2, seq, Endian.little);
+    resp[14] = batteryPct;
+    resp[15] = rssiDbm & 0xFF;
+    resp[47] = 0xAA; // Marker tag checked in fake verify
+    return resp;
+  }
+
+  @override
+  BridgeHeartbeat bleVerifyHeartbeat(Uint8List packet) {
+    if (!unlocked || !blePaired) throw StateError('BLE unavailable');
+    if (packet.length != 48 || packet[47] != 0xAA) {
+      throw StateError('InvalidMac');
+    }
+    final seq = ByteData.sublistView(packet).getUint32(2, Endian.little);
+    if (seq <= _lastRxSeq) throw StateError('ReplayDetected');
+    _lastRxSeq = seq;
+    return BridgeHeartbeat(
+      seq: seq,
+      flags: packet[1],
+      batteryPct: packet[14],
+      rssiHintDbm: packet[15].toSigned(8),
+    );
+  }
+
+  @override
+  Uint8List bleSimulatorSignPanic() {
+    final seq = _lastRxSeq + 1;
+    final pkt = Uint8List(54);
+    pkt[0] = 0x01;
+    pkt[1] = 0xFF;
+    ByteData.sublistView(pkt).setUint32(2, seq, Endian.little);
+    pkt[53] = 0xEE;
+    return pkt;
+  }
+
+  @override
+  int bleVerifyAndExecutePanic(Uint8List packet) {
+    if (!unlocked || !blePaired) throw StateError('BLE unavailable');
+    if (packet.length != 54 || packet[1] != 0xFF || packet[53] != 0xEE) {
+      throw StateError('InvalidMac');
+    }
+    final seq = ByteData.sublistView(packet).getUint32(2, Endian.little);
+    if (seq <= _lastRxSeq) throw StateError('ReplayDetected');
+    _lastRxSeq = seq;
+    unlocked = false; // Immediate RAM purge!
+    return seq;
+  }
+
+  @override
+  Uint8List bleSimulatorSignGraceAck() {
+    final seq = _lastRxSeq + 1;
+    final pkt = Uint8List(54);
+    pkt[0] = 0x01;
+    pkt[1] = 0xA5;
+    ByteData.sublistView(pkt).setUint32(2, seq, Endian.little);
+    pkt[53] = 0xCC;
+    return pkt;
+  }
+
+  @override
+  int bleVerifyGraceAck(Uint8List packet) {
+    if (!unlocked || !blePaired) throw StateError('BLE unavailable');
+    if (packet.length != 54 || packet[1] != 0xA5 || packet[53] != 0xCC) {
+      throw StateError('InvalidMac');
+    }
+    final seq = ByteData.sublistView(packet).getUint32(2, Endian.little);
+    if (seq <= _lastRxSeq) throw StateError('ReplayDetected');
+    _lastRxSeq = seq;
+    return seq;
+  }
+
+  @override
+  Future<int> exportAegisArchive(String outputPath) async {
+    if (!unlocked) throw StateError('Vault locked');
+    return utf8.encode('YATAAGIS-TEST-EXPORT').length;
+  }
+
+  @override
+  Future<BridgeVaultStatus> importAegisArchive({
+    required String archivePath,
+    required String targetVaultDir,
+    required String mnemonic,
+  }) async {
+    vaultCreatedOnDisk = true;
+    storedMnemonic = mnemonic.trim();
+    unlocked = true;
+    return getVaultStatus();
+  }
+}
