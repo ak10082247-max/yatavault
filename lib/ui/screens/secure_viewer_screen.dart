@@ -10,6 +10,7 @@ import 'package:yatavault/data/services/dead_mans_switch_controller.dart';
 import 'package:yatavault/domain/models/vault_models.dart';
 import 'package:yatavault/ui/screens/note_editor_screen.dart';
 import 'package:yatavault/ui/screens/office_editor_screen.dart';
+import 'package:yatavault/ui/widgets/secure_pin_keypad.dart';
 
 /// On-the-fly in-memory viewer for decrypted vault files.
 ///
@@ -244,56 +245,61 @@ class _SecureViewerScreenState extends ConsumerState<SecureViewerScreen>
   }
 
   Future<void> _exportDecryptedCopy() async {
-    final pinCtrl = TextEditingController();
+    String enteredPin = '';
     final confirmedPin = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        icon: const Icon(
-          Icons.warning_amber_rounded,
-          color: YataColors.statusColdLock,
-          size: 32,
-        ),
-        title: const Text('Break-Glass Plaintext Export'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Text(
-              'Exporting "${widget.item.originalFilename}" writes an UNENCRYPTED copy outside YataVault.\n\n'
-              'Forensic warning: SSD NAND wear-leveling, OS indexes, and cloud-synced folders (such as OneDrive or Desktop) may retain plaintext copies even after deletion. Prefer an offline USB drive.',
-              style: const TextStyle(fontSize: 12.5, height: 1.4),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          icon: const Icon(
+            Icons.warning_amber_rounded,
+            color: YataColors.statusColdLock,
+            size: 32,
+          ),
+          title: const Text('Break-Glass Plaintext Export'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  'Exporting "${widget.item.originalFilename}" writes an UNENCRYPTED copy outside YataVault.\n\n'
+                  'Forensic warning: SSD NAND wear-leveling, OS indexes, and cloud-synced folders (such as OneDrive or Desktop) may retain plaintext copies even after deletion. Prefer an offline USB drive.',
+                  style: const TextStyle(fontSize: 12.5, height: 1.4),
+                ),
+                const SizedBox(height: 14),
+                Center(
+                  child: SecurePinKeypad(
+                    compact: true,
+                    value: enteredPin,
+                    accentColor: YataColors.statusColdLock,
+                    label: 'Re-enter 6-Digit Session PIN to Authorize',
+                    onChanged: (next) =>
+                        setDialogState(() => enteredPin = next),
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: 14),
-            TextField(
-              controller: pinCtrl,
-              keyboardType: TextInputType.number,
-              obscureText: true,
-              maxLength: 6,
-              autofocus: true,
-              decoration: const InputDecoration(
-                labelText: 'Re-enter 6-Digit Session PIN to Authorize',
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: YataColors.statusColdLock,
+                foregroundColor: Colors.white,
               ),
+              onPressed: enteredPin.length == 6
+                  ? () => Navigator.pop(ctx, enteredPin)
+                  : null,
+              child: const Text('Authorize & Choose Path'),
             ),
           ],
         ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: YataColors.statusColdLock,
-              foregroundColor: Colors.white,
-            ),
-            onPressed: () => Navigator.pop(ctx, pinCtrl.text.trim()),
-            child: const Text('Authorize & Choose Path'),
-          ),
-        ],
       ),
     );
-    pinCtrl.clear();
-    pinCtrl.dispose();
+    enteredPin = '';
 
     if (confirmedPin == null || confirmedPin.isEmpty || !mounted) return;
 

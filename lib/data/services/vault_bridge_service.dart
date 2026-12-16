@@ -8,6 +8,7 @@ abstract class VaultCryptoBridge {
   BleGattSpecification bleGattSpec();
   String generateBip39Mnemonic(int wordCount);
   bool validateBip39Mnemonic(String phrase);
+  List<String> bip39SuggestWords(String prefix, {int limit = 8});
   bool vaultExists(String vaultDir);
   BridgeVaultStatus getVaultStatus();
 
@@ -139,6 +140,11 @@ class RustVaultCryptoBridge implements VaultCryptoBridge {
   @override
   bool validateBip39Mnemonic(String phrase) {
     return rust_api.validateBip39Mnemonic(phrase: phrase);
+  }
+
+  @override
+  List<String> bip39SuggestWords(String prefix, {int limit = 8}) {
+    return rust_api.bip39SuggestWords(prefix: prefix, limit: limit);
   }
 
   @override
@@ -499,6 +505,8 @@ class RustVaultCryptoBridge implements VaultCryptoBridge {
       bleDeviceSlot: dto.bleDeviceSlot,
       bleDeviceName: dto.bleDeviceName,
       failedPinAttempts: dto.failedPinAttempts,
+      memoryPinned: dto.memoryPinned,
+      coreDumpsDisabled: dto.coreDumpsDisabled,
     );
   }
 

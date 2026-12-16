@@ -1,9 +1,16 @@
 //! YataVault Cryptographic Core
 //!
 //! All secret material (BIP-39 phrases, seeds, master keys, subkeys, decrypted
-//! plaintexts, and PIN inputs) is wrapped in [`Zeroizing`] or derives
-//! [`ZeroizeOnDrop`] so volatile RAM is deterministically overwritten with
-//! zeroes the instant a vault locks or values leave scope.
+//! plaintexts, and PIN inputs) is wrapped in [`PinnedSecret`], [`Zeroizing`], or
+//! derives [`ZeroizeOnDrop`] so active cryptographic keys stay locked in
+//! non-pageable physical RAM (`VirtualLock` on Windows, `mlock` + `MADV_DONTDUMP`
+//! on Unix/macOS/Android) and are deterministically overwritten with zeroes
+//! before unlocking the instant a vault locks or values leave scope.
+
+use std::alloc::{alloc_zeroed, dealloc, handle_alloc_error, Layout};
+use std::fmt;
+use std::ops::Deref;
+use std::ptr::NonNull;
 
 use aes_gcm::{
     aead::{Aead, KeyInit, Payload},
@@ -17,7 +24,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 use thiserror::Error;
-use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
+use zeroize::{Zeroize, Zeroizing};
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -114,46 +121,301 @@ impl KdfParams {
     }
 }
 
-/// Volatile-RAM Master Key container backed by `Zeroizing<[u8; 32]>`.
+/// Returns the host OS virtual-memory page size in bytes (always a power of two).
+fn os_page_size() -> usize {
+    #[cfg(unix)]
+    {
+        // SAFETY: `sysconf(_SC_PAGESIZE)` is thread-safe and has no pointer arguments.
+        let sz = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
+        if sz > 0 && (sz as usize).is_power_of_two() {
+            return sz as usize;
+        }
+        4096
+    }
+    #[cfg(not(unix))]
+    {
+        4096
+    }
+}
+
+/// Requests the OS kernel to lock the dedicated memory page(s) in physical RAM
+/// so they are never paged out to `pagefile.sys`, `swapfile`, or hibernation images.
+fn pin_memory(ptr: *mut u8, len: usize) -> bool {
+    #[cfg(windows)]
+    {
+        // SAFETY: `ptr` owns a dedicated page-aligned allocation of `len` bytes.
+        unsafe { windows_sys::Win32::System::Memory::VirtualLock(ptr.cast(), len) != 0 }
+    }
+    #[cfg(unix)]
+    {
+        // SAFETY: `ptr` owns a dedicated page-aligned allocation of `len` bytes.
+        let locked = unsafe { libc::mlock(ptr.cast(), len) == 0 };
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        unsafe {
+            // Defense in depth: exclude this dedicated secret page from core dumps.
+            let _ = libc::madvise(ptr.cast(), len, libc::MADV_DONTDUMP);
+        }
+        locked
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = (ptr, len);
+        false
+    }
+}
+
+/// Releases the OS memory lock after the buffer has already been zeroized.
+fn unpin_memory(ptr: *mut u8, len: usize) {
+    #[cfg(windows)]
+    {
+        // SAFETY: Matches a prior successful `VirtualLock(ptr, len)` on this dedicated page.
+        unsafe {
+            let _ = windows_sys::Win32::System::Memory::VirtualUnlock(ptr.cast(), len);
+        }
+    }
+    #[cfg(unix)]
+    {
+        // SAFETY: Matches a prior successful `mlock(ptr, len)` on this dedicated page.
+        unsafe {
+            let _ = libc::munlock(ptr.cast(), len);
+        }
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = (ptr, len);
+    }
+}
+
+/// Non-pageable fixed-size secret buffer backed by its own dedicated OS memory page(s).
+///
+/// Security invariants:
+/// 1. Allocated on a dedicated, page-aligned heap page so moving `PinnedSecret` in Rust
+///    never relocates the secret address, and dropping one secret never unlocks a shared
+///    page belonging to another active key (`mlock`/`VirtualLock` are not ref-counted).
+/// 2. Calls `VirtualLock` (Windows) or `mlock` (+ `MADV_DONTDUMP` on Linux/Android) on
+///    allocation, gracefully recording `pinned = false` if OS `RLIMIT_MEMLOCK` quotas
+///    disallow pinning on restricted mobile sandboxes.
+/// 3. Deterministically overwrites every byte with zeroes using [`Zeroize`] in [`Drop`]
+///    *before* calling `VirtualUnlock` / `munlock` and deallocating the page.
+pub struct PinnedSecret<const N: usize> {
+    ptr: NonNull<u8>,
+    layout: Layout,
+    alloc_size: usize,
+    pinned: bool,
+}
+
+// SAFETY: `PinnedSecret<N>` uniquely owns its heap allocation, identical to `Box<[u8; N]>`.
+unsafe impl<const N: usize> Send for PinnedSecret<N> {}
+// SAFETY: Shared references only allow immutable reads of the owned `[u8; N]` bytes.
+unsafe impl<const N: usize> Sync for PinnedSecret<N> {}
+
+impl<const N: usize> PinnedSecret<N> {
+    /// Allocates a dedicated, zero-initialized, OS-pinned buffer of `N` secret bytes.
+    pub fn new_zeroed() -> Self {
+        assert!(N > 0, "PinnedSecret size must be non-zero");
+        let page = os_page_size();
+        let alloc_size = N.div_ceil(page) * page;
+        let layout = Layout::from_size_align(alloc_size, page)
+            .expect("valid page-aligned layout for PinnedSecret");
+        // SAFETY: `layout` has non-zero size and power-of-two page alignment.
+        let raw_ptr = unsafe { alloc_zeroed(layout) };
+        let Some(ptr) = NonNull::new(raw_ptr) else {
+            handle_alloc_error(layout);
+        };
+        let pinned = pin_memory(ptr.as_ptr(), alloc_size);
+        Self {
+            ptr,
+            layout,
+            alloc_size,
+            pinned,
+        }
+    }
+
+    /// Moves `raw` bytes into a pinned memory page and immediately zeroizes `raw`.
+    pub fn new(mut raw: [u8; N]) -> Self {
+        let mut secret = Self::new_zeroed();
+        secret.as_mut_bytes().copy_from_slice(&raw);
+        raw.zeroize();
+        secret
+    }
+
+    /// Copies from a [`Zeroizing<[u8; N]>`] buffer into a pinned page and immediately zeroizes it.
+    pub fn from_zeroizing(mut raw: Zeroizing<[u8; N]>) -> Self {
+        let mut secret = Self::new_zeroed();
+        secret.as_mut_bytes().copy_from_slice(&*raw);
+        raw.zeroize();
+        secret
+    }
+
+    pub fn as_bytes(&self) -> &[u8; N] {
+        // SAFETY: `self.ptr` points to at least `N` initialized bytes owned exclusively by `self`.
+        unsafe { &*self.ptr.as_ptr().cast::<[u8; N]>() }
+    }
+
+    pub fn as_mut_bytes(&mut self) -> &mut [u8; N] {
+        // SAFETY: `self.ptr` points to at least `N` initialized bytes owned exclusively by `self`.
+        unsafe { &mut *self.ptr.as_ptr().cast::<[u8; N]>() }
+    }
+
+    /// Returns `true` if the OS kernel pinned this secret's page in non-pageable RAM.
+    pub fn is_pinned(&self) -> bool {
+        self.pinned
+    }
+
+    /// Overwrites the secret bytes with zeroes immediately using volatile writes.
+    pub fn purge(&mut self) {
+        self.as_mut_bytes().zeroize();
+    }
+}
+
+impl<const N: usize> Deref for PinnedSecret<N> {
+    type Target = [u8; N];
+
+    fn deref(&self) -> &Self::Target {
+        self.as_bytes()
+    }
+}
+
+impl<const N: usize> Zeroize for PinnedSecret<N> {
+    fn zeroize(&mut self) {
+        self.purge();
+    }
+}
+
+impl<const N: usize> fmt::Debug for PinnedSecret<N> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PinnedSecret")
+            .field("len", &N)
+            .field("pinned", &self.pinned)
+            .finish()
+    }
+}
+
+impl<const N: usize> Drop for PinnedSecret<N> {
+    fn drop(&mut self) {
+        // 1. Overwrite every byte in physical RAM FIRST while the page is still locked.
+        self.as_mut_bytes().zeroize();
+        // 2. Release OS page lock only after zeroization has completed.
+        if self.pinned {
+            unpin_memory(self.ptr.as_ptr(), self.alloc_size);
+            self.pinned = false;
+        }
+        // 3. Return the zeroed page to the allocator.
+        // SAFETY: `self.ptr` was allocated with `self.layout` in `new_zeroed()`.
+        unsafe {
+            dealloc(self.ptr.as_ptr(), self.layout);
+        }
+    }
+}
+
+/// Domain-separated vault subkeys derived from the Master Key, each held in its
+/// own non-pageable [`PinnedSecret<32>`] page.
+pub struct VaultSubkeys {
+    pub index_key: PinnedSecret<MASTER_KEY_LEN>,
+    pub file_key: PinnedSecret<MASTER_KEY_LEN>,
+    pub archive_key: PinnedSecret<MASTER_KEY_LEN>,
+}
+
+impl VaultSubkeys {
+    pub fn derive_from(master_key: &MasterKeyGuard) -> Self {
+        Self {
+            index_key: master_key.derive_subkey(SUBKEY_CTX_INDEX),
+            file_key: master_key.derive_subkey(SUBKEY_CTX_FILES),
+            archive_key: master_key.derive_subkey(SUBKEY_CTX_ARCHIVE),
+        }
+    }
+
+    pub fn is_all_pinned(&self) -> bool {
+        self.index_key.is_pinned() && self.file_key.is_pinned() && self.archive_key.is_pinned()
+    }
+
+    pub fn purge(&mut self) {
+        self.index_key.purge();
+        self.file_key.purge();
+        self.archive_key.purge();
+    }
+}
+
+/// Volatile-RAM Master Key container backed by non-pageable [`PinnedSecret<32>`].
 ///
 /// Dropping this guard or invoking [`MasterKeyGuard::purge`] deterministically
-/// zeroes the 32-byte Master Key buffer in memory.
-#[derive(Zeroize, ZeroizeOnDrop)]
+/// zeroes the 32-byte Master Key buffer in physical RAM before releasing the OS
+/// memory lock.
 pub struct MasterKeyGuard {
-    key: Zeroizing<[u8; MASTER_KEY_LEN]>,
+    key: PinnedSecret<MASTER_KEY_LEN>,
 }
 
 impl MasterKeyGuard {
     pub fn new(raw: Zeroizing<[u8; MASTER_KEY_LEN]>) -> Self {
-        Self { key: raw }
+        Self {
+            key: PinnedSecret::from_zeroizing(raw),
+        }
+    }
+
+    pub fn from_pinned(key: PinnedSecret<MASTER_KEY_LEN>) -> Self {
+        Self { key }
     }
 
     pub fn as_bytes(&self) -> &[u8; MASTER_KEY_LEN] {
-        &self.key
+        self.key.as_bytes()
     }
 
-    /// Derives a domain-separated 256-bit subkey via HMAC-SHA256(MK, context).
-    pub fn derive_subkey(&self, context: &[u8]) -> Zeroizing<[u8; MASTER_KEY_LEN]> {
-        let mut mac =
-            <HmacSha256 as Mac>::new_from_slice(&self.key[..]).expect("HMAC accepts 32-byte key");
+    /// Returns `true` if the Master Key page is locked in non-pageable RAM.
+    pub fn is_pinned(&self) -> bool {
+        self.key.is_pinned()
+    }
+
+    /// Derives a domain-separated 256-bit subkey via HMAC-SHA256(MK, context)
+    /// directly into a dedicated [`PinnedSecret<32>`] page.
+    pub fn derive_subkey(&self, context: &[u8]) -> PinnedSecret<MASTER_KEY_LEN> {
+        let mut mac = <HmacSha256 as Mac>::new_from_slice(&self.key.as_bytes()[..])
+            .expect("HMAC accepts 32-byte key");
         mac.update(context);
-        let bytes = mac.finalize().into_bytes();
-        let mut out = Zeroizing::new([0u8; MASTER_KEY_LEN]);
-        out.copy_from_slice(&bytes);
+        let mut tag = mac.finalize().into_bytes();
+        let mut out = PinnedSecret::<MASTER_KEY_LEN>::new_zeroed();
+        out.as_mut_bytes().copy_from_slice(&tag[..]);
+        tag.as_mut_slice().zeroize();
         out
     }
 
     /// Non-reversible 16-hex-char fingerprint suitable for UI audit display.
+    /// Uses a transient zeroized stack buffer so frequent status checks never
+    /// churn OS `mlock`/`VirtualLock` quotas.
     pub fn fingerprint_hex(&self) -> String {
-        let sub = self.derive_subkey(SUBKEY_CTX_FINGERPRINT);
-        let digest = Sha256::digest(&sub[..]);
+        let mut mac = <HmacSha256 as Mac>::new_from_slice(&self.key.as_bytes()[..])
+            .expect("HMAC accepts 32-byte key");
+        mac.update(SUBKEY_CTX_FINGERPRINT);
+        let mut tag = mac.finalize().into_bytes();
+        let digest = Sha256::digest(&tag[..]);
+        tag.as_mut_slice().zeroize();
         hex::encode(&digest[..8]).to_uppercase()
     }
 
-    /// Explicitly overwrites key material in RAM immediately.
+    /// Explicitly overwrites key material in physical RAM immediately.
     pub fn purge(&mut self) {
-        self.key.zeroize();
+        self.key.purge();
     }
+}
+
+/// Returns the canonical 2,048-word English BIP-39 wordlist compiled into `bip39`.
+pub fn bip39_english_wordlist() -> &'static [&'static str] {
+    Language::English.word_list()
+}
+
+/// Performs fast offline prefix autocomplete against the 2,048-word English BIP-39 wordlist
+/// for YataVault's isolated in-app word-selector keyboard (zero third-party IME caching).
+pub fn bip39_suggest_words(prefix: &str, limit: usize) -> Vec<String> {
+    let trimmed = prefix.trim().to_ascii_lowercase();
+    if trimmed.is_empty() || limit == 0 || !trimmed.bytes().all(|b| b.is_ascii_lowercase()) {
+        return Vec::new();
+    }
+    Language::English
+        .word_list()
+        .iter()
+        .filter(|w| w.starts_with(trimmed.as_str()))
+        .take(limit)
+        .map(|w| (*w).to_string())
+        .collect()
 }
 
 /// Generate cryptographically secure random bytes using the OS CSPRNG.
@@ -226,12 +488,12 @@ pub fn derive_master_key(
     .map_err(|e| CryptoError::InvalidKdfParams(e.to_string()))?;
 
     let argon2 = Argon2::new(Algorithm::Argon2id, Version::V0x13, params);
-    let mut mk = Zeroizing::new([0u8; MASTER_KEY_LEN]);
+    let mut mk = PinnedSecret::<MASTER_KEY_LEN>::new_zeroed();
     argon2
-        .hash_password_into(&seed[..], vault_salt, &mut *mk)
+        .hash_password_into(&seed[..], vault_salt, mk.as_mut_bytes())
         .map_err(|e| CryptoError::KdfFailed(e.to_string()))?;
 
-    Ok(MasterKeyGuard::new(mk))
+    Ok(MasterKeyGuard::from_pinned(mk))
 }
 
 /// Validate a 6-digit Session PIN string.
@@ -447,5 +709,46 @@ mod tests {
             derive_pin_verifier("12ab56", &salt, &params),
             Err(CryptoError::InvalidPinFormat)
         ));
+    }
+
+    #[test]
+    fn pinned_secret_pins_ram_and_zeroizes_on_purge() {
+        let raw = [0x5Au8; MASTER_KEY_LEN];
+        let mut pinned = PinnedSecret::new(raw);
+        assert_eq!(pinned.as_bytes(), &[0x5Au8; MASTER_KEY_LEN]);
+        assert!(
+            pinned.is_pinned(),
+            "PinnedSecret should pin dedicated RAM page on standard desktop/CI hosts"
+        );
+        // Debug formatting must never leak raw secret bytes.
+        let dbg = format!("{pinned:?}");
+        assert!(!dbg.contains("90") && !dbg.contains("5a"));
+
+        pinned.purge();
+        assert!(pinned.as_bytes().iter().all(|&b| b == 0));
+
+        // Dropping one PinnedSecret must never affect another PinnedSecret's page.
+        let mk = MasterKeyGuard::new(Zeroizing::new([0x3Cu8; MASTER_KEY_LEN]));
+        let mut subkeys = VaultSubkeys::derive_from(&mk);
+        assert!(mk.is_pinned());
+        assert!(subkeys.is_all_pinned());
+        drop(pinned);
+        assert_eq!(mk.as_bytes(), &[0x3Cu8; MASTER_KEY_LEN]);
+        subkeys.purge();
+        assert!(subkeys.index_key.as_bytes().iter().all(|&b| b == 0));
+        assert!(subkeys.file_key.as_bytes().iter().all(|&b| b == 0));
+        assert!(subkeys.archive_key.as_bytes().iter().all(|&b| b == 0));
+    }
+
+    #[test]
+    fn bip39_prefix_autocomplete_uses_canonical_2048_wordlist() {
+        assert_eq!(bip39_english_wordlist().len(), 2048);
+        let matches = bip39_suggest_words("aban", 8);
+        assert_eq!(matches, vec!["abandon".to_string()]);
+        let capped = bip39_suggest_words("a", 5);
+        assert_eq!(capped.len(), 5);
+        assert!(capped.iter().all(|w| w.starts_with('a')));
+        assert!(bip39_suggest_words("123", 8).is_empty());
+        assert!(bip39_suggest_words("", 8).is_empty());
     }
 }

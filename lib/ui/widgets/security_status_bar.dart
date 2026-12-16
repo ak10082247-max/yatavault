@@ -124,6 +124,20 @@ class SecurityStatusBar extends StatelessWidget {
                   color: YataColors.textMuted,
                   icon: Icons.memory_rounded,
                 ),
+              if (showLiveTimers)
+                state.memoryPinned
+                    ? const _StatusPill(
+                        key: Key('memory_pinned_pill'),
+                        label: 'RAM PINNED',
+                        color: YataColors.statusUnlocked,
+                        icon: Icons.shield_rounded,
+                      )
+                    : const _StatusPill(
+                        key: Key('memory_pin_warning_pill'),
+                        label: 'SWAP UNPINNED (OS QUOTA)',
+                        color: YataColors.statusGrace,
+                        icon: Icons.warning_amber_rounded,
+                      ),
             ],
           ),
           if (showLiveTimers)
@@ -163,6 +177,7 @@ class SecurityStatusBar extends StatelessWidget {
 
 class _StatusPill extends StatelessWidget {
   const _StatusPill({
+    super.key,
     required this.label,
     required this.color,
     required this.icon,

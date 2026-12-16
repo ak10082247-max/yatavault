@@ -18,6 +18,13 @@ String generateBip39Mnemonic({required int wordCount}) => RustLib.instance.api
 bool validateBip39Mnemonic({required String phrase}) =>
     RustLib.instance.api.crateApiVaultApiValidateBip39Mnemonic(phrase: phrase);
 
+List<String> bip39SuggestWords({required String prefix, required int limit}) =>
+    RustLib.instance.api
+        .crateApiVaultApiBip39SuggestWords(prefix: prefix, limit: limit);
+
+List<String> bip39EnglishWordlist() =>
+    RustLib.instance.api.crateApiVaultApiBip39EnglishWordlist();
+
 bool vaultExists({required String vaultDir}) =>
     RustLib.instance.api.crateApiVaultApiVaultExists(vaultDir: vaultDir);
 
@@ -539,6 +546,8 @@ class VaultStatusDto {
   final int bleDeviceSlot;
   final String? bleDeviceName;
   final int failedPinAttempts;
+  final bool memoryPinned;
+  final bool coreDumpsDisabled;
 
   const VaultStatusDto({
     required this.isUnlocked,
@@ -550,6 +559,8 @@ class VaultStatusDto {
     required this.bleDeviceSlot,
     this.bleDeviceName,
     required this.failedPinAttempts,
+    required this.memoryPinned,
+    required this.coreDumpsDisabled,
   });
 
   @override
@@ -562,7 +573,9 @@ class VaultStatusDto {
       bleSimulatorMode.hashCode ^
       bleDeviceSlot.hashCode ^
       bleDeviceName.hashCode ^
-      failedPinAttempts.hashCode;
+      failedPinAttempts.hashCode ^
+      memoryPinned.hashCode ^
+      coreDumpsDisabled.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -577,5 +590,7 @@ class VaultStatusDto {
           bleSimulatorMode == other.bleSimulatorMode &&
           bleDeviceSlot == other.bleDeviceSlot &&
           bleDeviceName == other.bleDeviceName &&
-          failedPinAttempts == other.failedPinAttempts;
+          failedPinAttempts == other.failedPinAttempts &&
+          memoryPinned == other.memoryPinned &&
+          coreDumpsDisabled == other.coreDumpsDisabled;
 }

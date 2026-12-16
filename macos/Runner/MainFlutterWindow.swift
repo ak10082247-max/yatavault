@@ -8,6 +8,10 @@ class MainFlutterWindow: NSWindow {
     self.contentViewController = flutterViewController
     self.setFrame(windowFrame, display: true)
 
+    // Disable macOS Saved Application State snapshots and block window content capture.
+    self.isRestorable = false
+    self.sharingType = .none
+
     RegisterGeneratedPlugins(registry: flutterViewController)
 
     super.awakeFromNib()

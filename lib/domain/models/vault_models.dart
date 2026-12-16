@@ -249,6 +249,8 @@ class VaultAppState {
     this.graceReason,
     this.sleepWindowActiveNow = false,
     this.failedPinAttempts = 0,
+    this.memoryPinned = true,
+    this.coreDumpsDisabled = true,
     this.isBusy = false,
     this.lastStatusMessage,
     this.errorMessage,
@@ -266,6 +268,8 @@ class VaultAppState {
   final GraceTriggerReason? graceReason;
   final bool sleepWindowActiveNow;
   final int failedPinAttempts;
+  final bool memoryPinned;
+  final bool coreDumpsDisabled;
   final bool isBusy;
   final String? lastStatusMessage;
   final String? errorMessage;
@@ -286,6 +290,8 @@ class VaultAppState {
     bool clearGraceReason = false,
     bool? sleepWindowActiveNow,
     int? failedPinAttempts,
+    bool? memoryPinned,
+    bool? coreDumpsDisabled,
     bool? isBusy,
     String? lastStatusMessage,
     bool clearStatusMessage = false,
@@ -310,6 +316,8 @@ class VaultAppState {
           clearGraceReason ? null : (graceReason ?? this.graceReason),
       sleepWindowActiveNow: sleepWindowActiveNow ?? this.sleepWindowActiveNow,
       failedPinAttempts: failedPinAttempts ?? this.failedPinAttempts,
+      memoryPinned: memoryPinned ?? this.memoryPinned,
+      coreDumpsDisabled: coreDumpsDisabled ?? this.coreDumpsDisabled,
       isBusy: isBusy ?? this.isBusy,
       lastStatusMessage: clearStatusMessage
           ? null
@@ -334,6 +342,8 @@ class BridgeVaultStatus {
     this.bleDeviceSlot = 0,
     this.bleDeviceName,
     this.failedPinAttempts = 0,
+    this.memoryPinned = true,
+    this.coreDumpsDisabled = true,
   });
 
   final bool isUnlocked;
@@ -345,6 +355,8 @@ class BridgeVaultStatus {
   final int bleDeviceSlot;
   final String? bleDeviceName;
   final int failedPinAttempts;
+  final bool memoryPinned;
+  final bool coreDumpsDisabled;
 }
 
 /// Verified BLE heartbeat returned by Rust `ble_auth`.

@@ -13,6 +13,8 @@ import 'package:yatavault/ui/screens/note_editor_screen.dart';
 import 'package:yatavault/ui/screens/office_editor_screen.dart';
 import 'package:yatavault/ui/screens/secure_camera_screen.dart';
 import 'package:yatavault/ui/screens/secure_viewer_screen.dart';
+import 'package:yatavault/ui/widgets/bip39_word_keyboard.dart';
+import 'package:yatavault/ui/widgets/secure_pin_keypad.dart';
 
 /// Authenticated workspace when the vault is `ACTIVE_UNLOCKED`.
 class VaultHomeScreen extends ConsumerStatefulWidget {
@@ -112,82 +114,96 @@ class _VaultHomeScreenState extends ConsumerState<VaultHomeScreen> {
     final path = picked?.files.single.path;
     if (path == null || !mounted) return;
 
-    final phraseCtrl = TextEditingController();
+    final controller = ref.read(vaultControllerProvider.notifier);
+    List<String> enteredWords = <String>[];
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Import Offline .aegis Archive'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            const Text(
-              'Enter the BIP-39 seed phrase associated with this .aegis archive to verify its AEAD signature and restore.',
-              style: TextStyle(fontSize: 13),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: phraseCtrl,
-              maxLines: 3,
-              decoration: const InputDecoration(
-                labelText: 'BIP-39 Seed Phrase',
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Import Offline .aegis Archive'),
+          content: SizedBox(
+            width: 520,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  const Text(
+                    'Enter the BIP-39 seed phrase associated with this .aegis archive via the isolated keyboard to verify its AEAD signature and restore.',
+                    style: TextStyle(fontSize: 13),
+                  ),
+                  const SizedBox(height: 12),
+                  Bip39WordKeyboard.phrase(
+                    compact: true,
+                    words: enteredWords,
+                    onWordsChanged: (w) =>
+                        setDialogState(() => enteredWords = w),
+                    suggestWords: (prefix, limit) =>
+                        controller.suggestBip39Words(prefix, limit: limit),
+                  ),
+                ],
               ),
+            ),
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: enteredWords.length == 12 || enteredWords.length == 24
+                  ? () => Navigator.pop(ctx, true)
+                  : null,
+              child: const Text('Restore'),
             ),
           ],
         ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Restore'),
-          ),
-        ],
       ),
     );
     if (ok == true && mounted) {
-      await ref.read(vaultControllerProvider.notifier).importAegisBackup(
-            archivePath: path,
-            mnemonic: phraseCtrl.text.trim(),
-          );
+      await controller.importAegisBackup(
+        archivePath: path,
+        mnemonic: enteredWords.join(' '),
+      );
     }
-    phraseCtrl.dispose();
+    enteredWords = <String>[];
   }
 
   Future<void> _changePinDialog() async {
-    final ctrl = TextEditingController();
-    final ok = await showDialog<bool>(
+    String enteredPin = '';
+    final newPin = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Change 6-Digit Session PIN'),
-        content: TextField(
-          controller: ctrl,
-          keyboardType: TextInputType.number,
-          obscureText: true,
-          maxLength: 6,
-          decoration: const InputDecoration(
-            labelText: 'New 6-Digit Numeric PIN',
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Change 6-Digit Session PIN'),
+          content: SingleChildScrollView(
+            child: SecurePinKeypad(
+              compact: true,
+              value: enteredPin,
+              label: 'Enter New 6-Digit Session PIN',
+              onChanged: (next) => setDialogState(() => enteredPin = next),
+            ),
           ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: enteredPin.length == 6
+                  ? () => Navigator.pop(ctx, enteredPin)
+                  : null,
+              child: const Text('Update PIN'),
+            ),
+          ],
         ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Update PIN'),
-          ),
-        ],
       ),
     );
-    if (ok == true && mounted) {
+    enteredPin = '';
+    if (newPin != null && mounted) {
       await ref
           .read(vaultControllerProvider.notifier)
-          .changeSessionPin(ctrl.text.trim());
+          .changeSessionPin(newPin);
     }
-    ctrl.dispose();
   }
 
   @override

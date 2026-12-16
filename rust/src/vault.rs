@@ -34,8 +34,8 @@ use crate::ble_auth::{
 };
 use crate::crypto::{
     decrypt_aes256_gcm, derive_master_key, derive_pin_verifier, encrypt_aes256_gcm, random_bytes,
-    sha256_hex, verify_pin_constant_time, CryptoError, KdfParams, MasterKeyGuard, MASTER_KEY_LEN,
-    SALT_LEN, SUBKEY_CTX_ARCHIVE, SUBKEY_CTX_FILES, SUBKEY_CTX_INDEX,
+    sha256_hex, verify_pin_constant_time, CryptoError, KdfParams, MasterKeyGuard, VaultSubkeys,
+    MASTER_KEY_LEN, SALT_LEN,
 };
 
 type HmacSha256 = Hmac<Sha256>;
@@ -191,9 +191,7 @@ struct ActiveSession {
     vault_dir: PathBuf,
     header: VaultHeader,
     master_key: MasterKeyGuard,
-    index_key: Zeroizing<[u8; MASTER_KEY_LEN]>,
-    file_key: Zeroizing<[u8; MASTER_KEY_LEN]>,
-    archive_key: Zeroizing<[u8; MASTER_KEY_LEN]>,
+    subkeys: VaultSubkeys,
     index: VaultIndex,
     ble_session: Option<BleAuthSession>,
     failed_pin_attempts: u8,
@@ -223,9 +221,27 @@ impl ActiveSession {
 
     fn persist_index(&self) -> Result<(), VaultError> {
         let json_bytes = Zeroizing::new(serde_json::to_vec(&self.index)?);
-        let encrypted = encrypt_aes256_gcm(&self.index_key, &json_bytes, &self.index_aad())?;
+        let encrypted = encrypt_aes256_gcm(
+            self.subkeys.index_key.as_bytes(),
+            &json_bytes,
+            &self.index_aad(),
+        )?;
         atomic_write(&self.vault_dir.join(INDEX_FILE_NAME), &encrypted)?;
         Ok(())
+    }
+
+    fn is_memory_pinned(&self) -> bool {
+        let ble_pinned = self
+            .ble_session
+            .as_ref()
+            .map(BleAuthSession::is_secret_pinned)
+            .unwrap_or(true);
+        self.master_key.is_pinned() && self.subkeys.is_all_pinned() && ble_pinned
+    }
+
+    fn purge_keys(&mut self) {
+        self.master_key.purge();
+        self.subkeys.purge();
     }
 }
 
@@ -254,6 +270,8 @@ pub struct VaultRuntimeStatus {
     pub ble_device_slot: u8,
     pub ble_device_name: Option<String>,
     pub failed_pin_attempts: u8,
+    pub memory_pinned: bool,
+    pub core_dumps_disabled: bool,
 }
 
 /// Thread-safe volatile vault controller backing the FFI boundary.
@@ -269,6 +287,7 @@ impl Default for VaultManager {
 
 impl VaultManager {
     pub fn new() -> Self {
+        let _ = crate::init_yatavault();
         Self {
             session: RwLock::new(None),
         }
@@ -283,12 +302,13 @@ impl VaultManager {
     }
 
     pub fn status(&self) -> VaultRuntimeStatus {
+        let hardening = crate::init_yatavault();
         let guard = match self.session.read() {
             Ok(g) => g,
-            Err(_) => return Self::locked_status(),
+            Err(_) => return Self::locked_status(hardening.core_dumps_disabled),
         };
         match guard.as_ref() {
-            None => Self::locked_status(),
+            None => Self::locked_status(hardening.core_dumps_disabled),
             Some(s) => VaultRuntimeStatus {
                 is_unlocked: true,
                 vault_id: Some(s.header.vault_id.clone()),
@@ -309,11 +329,13 @@ impl VaultManager {
                     .unwrap_or(0),
                 ble_device_name: s.index.ble_pairing.as_ref().map(|b| b.device_name.clone()),
                 failed_pin_attempts: s.failed_pin_attempts,
+                memory_pinned: s.is_memory_pinned(),
+                core_dumps_disabled: hardening.core_dumps_disabled,
             },
         }
     }
 
-    fn locked_status() -> VaultRuntimeStatus {
+    fn locked_status(core_dumps_disabled: bool) -> VaultRuntimeStatus {
         VaultRuntimeStatus {
             is_unlocked: false,
             vault_id: None,
@@ -324,6 +346,8 @@ impl VaultManager {
             ble_device_slot: 0,
             ble_device_name: None,
             failed_pin_attempts: 0,
+            memory_pinned: false,
+            core_dumps_disabled,
         }
     }
 
@@ -348,10 +372,7 @@ impl VaultManager {
         let pin_salt = random_bytes::<SALT_LEN>();
         let master_key = derive_master_key(mnemonic, &kdf_salt, &master_kdf)?;
         let pin_verifier = derive_pin_verifier(session_pin, &pin_salt, &pin_kdf)?;
-
-        let index_key = master_key.derive_subkey(SUBKEY_CTX_INDEX);
-        let file_key = master_key.derive_subkey(SUBKEY_CTX_FILES);
-        let archive_key = master_key.derive_subkey(SUBKEY_CTX_ARCHIVE);
+        let subkeys = VaultSubkeys::derive_from(&master_key);
 
         let pin_salt_hex = hex::encode(pin_salt);
         let vault_id = Uuid::new_v4().to_string();
@@ -381,9 +402,7 @@ impl VaultManager {
             vault_dir: vault_dir.to_path_buf(),
             header,
             master_key,
-            index_key,
-            file_key,
-            archive_key,
+            subkeys,
             index,
             ble_session: None,
             failed_pin_attempts: 0,
@@ -419,13 +438,11 @@ impl VaultManager {
         salt.copy_from_slice(&salt_vec);
 
         let master_key = derive_master_key(mnemonic, &salt, &header.master_kdf)?;
-        let index_key = master_key.derive_subkey(SUBKEY_CTX_INDEX);
-        let file_key = master_key.derive_subkey(SUBKEY_CTX_FILES);
-        let archive_key = master_key.derive_subkey(SUBKEY_CTX_ARCHIVE);
+        let subkeys = VaultSubkeys::derive_from(&master_key);
 
         let index_enc = fs::read(vault_dir.join(INDEX_FILE_NAME))?;
         let aad = format!("YataVault-v1-Index:{}", header.vault_id).into_bytes();
-        let index_plain = decrypt_aes256_gcm(&index_key, &index_enc, &aad)
+        let index_plain = decrypt_aes256_gcm(subkeys.index_key.as_bytes(), &index_enc, &aad)
             .map_err(|_| VaultError::InvalidCredentials)?;
         let index: VaultIndex = serde_json::from_slice(&index_plain)?;
 
@@ -441,9 +458,7 @@ impl VaultManager {
             vault_dir: vault_dir.to_path_buf(),
             header,
             master_key,
-            index_key,
-            file_key,
-            archive_key,
+            subkeys,
             index,
             ble_session,
             failed_pin_attempts: 0,
@@ -459,11 +474,8 @@ impl VaultManager {
     pub fn lock_vault(&self) -> Result<(), VaultError> {
         let mut guard = self.session.write().map_err(|_| VaultError::LockPoisoned)?;
         if let Some(mut session) = guard.take() {
-            session.master_key.purge();
-            session.index_key.zeroize();
-            session.file_key.zeroize();
-            session.archive_key.zeroize();
-            // `session` drops here, deterministically zeroizing VaultIndex and BleAuthSession.
+            session.purge_keys();
+            // `session` drops here, zeroizing VaultIndex, BleAuthSession, and unlocking pinned pages.
         }
         Ok(())
     }
@@ -498,10 +510,7 @@ impl VaultManager {
             session.failed_pin_attempts = session.failed_pin_attempts.saturating_add(1);
             if session.failed_pin_attempts >= MAX_PIN_FAILURES_BEFORE_PURGE {
                 if let Some(mut purged) = guard.take() {
-                    purged.master_key.purge();
-                    purged.index_key.zeroize();
-                    purged.file_key.zeroize();
-                    purged.archive_key.zeroize();
+                    purged.purge_keys();
                 }
             }
             Ok(false)
@@ -579,7 +588,8 @@ impl VaultManager {
         let now = now_ms();
         let item_id = existing_id.unwrap_or_else(|| Uuid::new_v4().to_string());
         let aad = session.blob_aad(&item_id);
-        let encrypted_blob = encrypt_aes256_gcm(&session.file_key, plaintext_bytes, &aad)?;
+        let encrypted_blob =
+            encrypt_aes256_gcm(session.subkeys.file_key.as_bytes(), plaintext_bytes, &aad)?;
         atomic_write(&session.blob_path(&item_id), &encrypted_blob)?;
 
         let digest = sha256_hex(plaintext_bytes);
@@ -619,7 +629,7 @@ impl VaultManager {
         }
         let blob_bytes = fs::read(session.blob_path(item_id))?;
         let aad = session.blob_aad(item_id);
-        let plaintext = decrypt_aes256_gcm(&session.file_key, &blob_bytes, &aad)?;
+        let plaintext = decrypt_aes256_gcm(session.subkeys.file_key.as_bytes(), &blob_bytes, &aad)?;
         Ok(plaintext)
     }
 
@@ -640,7 +650,7 @@ impl VaultManager {
 
         let blob_bytes = fs::read(session.blob_path(item_id))?;
         let aad = session.blob_aad(item_id);
-        let plaintext = decrypt_aes256_gcm(&session.file_key, &blob_bytes, &aad)?;
+        let plaintext = decrypt_aes256_gcm(session.subkeys.file_key.as_bytes(), &blob_bytes, &aad)?;
         crate::doc_viewer::render_document_in_memory(
             &meta.original_filename,
             &meta.mime_type,
@@ -922,10 +932,7 @@ impl VaultManager {
 
         // Authenticated LOCK_NOW received -> deterministic immediate RAM purge!
         if let Some(mut purged) = guard.take() {
-            purged.master_key.purge();
-            purged.index_key.zeroize();
-            purged.file_key.zeroize();
-            purged.archive_key.zeroize();
+            purged.purge_keys();
         }
         Ok(event)
     }
@@ -1011,7 +1018,8 @@ impl VaultManager {
         let inner_json = Zeroizing::new(serde_json::to_vec(&inner)?);
         let header_json = serde_json::to_vec(&session.header)?;
         let archive_salt = random_bytes::<SALT_LEN>();
-        let archive_enc_key = derive_archive_envelope_key(&session.archive_key, &archive_salt);
+        let archive_enc_key =
+            derive_archive_envelope_key(session.subkeys.archive_key.as_bytes(), &archive_salt);
 
         let mut aad = Vec::with_capacity(8 + 2 + header_json.len() + SALT_LEN);
         aad.extend_from_slice(&AEGIS_MAGIC);
@@ -1085,10 +1093,9 @@ impl VaultManager {
         vault_salt.copy_from_slice(&salt_vec);
 
         let master_key = derive_master_key(mnemonic, &vault_salt, &header.master_kdf)?;
-        let index_key = master_key.derive_subkey(SUBKEY_CTX_INDEX);
-        let file_key = master_key.derive_subkey(SUBKEY_CTX_FILES);
-        let archive_key = master_key.derive_subkey(SUBKEY_CTX_ARCHIVE);
-        let archive_enc_key = derive_archive_envelope_key(&archive_key, &archive_salt);
+        let subkeys = VaultSubkeys::derive_from(&master_key);
+        let archive_enc_key =
+            derive_archive_envelope_key(subkeys.archive_key.as_bytes(), &archive_salt);
 
         let mut aad = Vec::with_capacity(8 + 2 + header_json.len() + SALT_LEN);
         aad.extend_from_slice(&AEGIS_MAGIC);
@@ -1124,9 +1131,7 @@ impl VaultManager {
             vault_dir: target_vault_dir.to_path_buf(),
             header,
             master_key,
-            index_key,
-            file_key,
-            archive_key,
+            subkeys,
             index: inner.index,
             ble_session,
             failed_pin_attempts: 0,
@@ -1233,6 +1238,8 @@ mod tests {
             .expect("create vault");
         assert!(status.is_unlocked);
         assert!(status.key_fingerprint.is_some());
+        assert!(status.memory_pinned);
+        assert!(status.core_dumps_disabled);
 
         let secret_note = b"Nuclear launch codes & cold-wallet recovery instructions";
         let meta = manager
@@ -1274,6 +1281,9 @@ mod tests {
         // Lock vault -> COLD_LOCKED purges RAM
         manager.lock_vault().expect("lock");
         assert!(!manager.is_unlocked());
+        let locked_status = manager.status();
+        assert!(!locked_status.memory_pinned);
+        assert!(locked_status.core_dumps_disabled);
         assert!(matches!(
             manager.read_item_in_memory(&meta.id),
             Err(VaultError::VaultLocked)

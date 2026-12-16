@@ -7,6 +7,8 @@ import 'package:yatavault/core/theme/app_theme.dart';
 import 'package:yatavault/data/services/ble_proximity_service.dart';
 import 'package:yatavault/data/services/dead_mans_switch_controller.dart';
 import 'package:yatavault/domain/models/vault_models.dart';
+import 'package:yatavault/ui/widgets/bip39_word_keyboard.dart';
+import 'package:yatavault/ui/widgets/secure_pin_keypad.dart';
 
 /// Multi-step onboarding flow:
 /// 0. Air-Gap Manifesto (New Vault / Import Existing Seed / Restore `.aegis`)
@@ -27,12 +29,14 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   bool _importExistingPhraseMode = false;
   List<String> _words = <String>[];
   List<int> _quizIndices = <int>[];
-  final Map<int, TextEditingController> _quizControllers =
-      <int, TextEditingController>{};
+  final Map<int, String> _quizAnswers = <int, String>{};
+  int? _activeQuizIndex;
 
-  final TextEditingController _importPhraseController = TextEditingController();
-  final TextEditingController _pinController = TextEditingController();
-  final TextEditingController _pinConfirmController = TextEditingController();
+  List<String> _importedWords = <String>[];
+  bool _obscureImportedPhrase = false;
+  String _pinFirst = '';
+  String _pinConfirm = '';
+  bool _confirmingPin = false;
   final TextEditingController _customBleSecretController =
       TextEditingController();
 
@@ -46,12 +50,11 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
 
   @override
   void dispose() {
-    for (final c in _quizControllers.values) {
-      c.dispose();
-    }
-    _importPhraseController.dispose();
-    _pinController.dispose();
-    _pinConfirmController.dispose();
+    _words = <String>[];
+    _quizAnswers.clear();
+    _importedWords = <String>[];
+    _pinFirst = '';
+    _pinConfirm = '';
     _customBleSecretController.dispose();
     super.dispose();
   }
@@ -67,17 +70,15 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     }
     final sorted = indices.toList()..sort();
 
-    for (final c in _quizControllers.values) {
-      c.dispose();
-    }
-    _quizControllers.clear();
+    _quizAnswers.clear();
     for (final idx in sorted) {
-      _quizControllers[idx] = TextEditingController();
+      _quizAnswers[idx] = '';
     }
 
     setState(() {
       _words = words;
       _quizIndices = sorted;
+      _activeQuizIndex = sorted.isNotEmpty ? sorted.first : null;
       _stepError = null;
     });
   }
@@ -85,10 +86,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   bool _verifyQuizAnswers() {
     for (final idx in _quizIndices) {
       final expected = _words[idx].trim().toLowerCase();
-      final actual =
-          (_quizControllers[idx]?.text ?? '').trim().toLowerCase();
+      final actual = (_quizAnswers[idx] ?? '').trim().toLowerCase();
       if (actual != expected) {
         setState(() {
+          _activeQuizIndex = idx;
           _stepError =
               'Word #${idx + 1} does not match your generated BIP-39 phrase. Verify your offline backup.';
         });
@@ -100,14 +101,19 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   }
 
   bool _validatePinStep() {
-    final pin = _pinController.text.trim();
-    final confirm = _pinConfirmController.text.trim();
-    if (!RegExp(r'^\d{6}$').hasMatch(pin)) {
-      setState(() => _stepError = 'Session PIN must be exactly 6 numeric digits.');
+    if (!RegExp(r'^\d{6}$').hasMatch(_pinFirst)) {
+      setState(() {
+        _confirmingPin = false;
+        _stepError = 'Session PIN must be exactly 6 numeric digits.';
+      });
       return false;
     }
-    if (pin != confirm) {
-      setState(() => _stepError = 'Session PIN confirmation does not match.');
+    if (_pinFirst != _pinConfirm) {
+      setState(() {
+        _pinConfirm = '';
+        _confirmingPin = true;
+        _stepError = 'Session PIN confirmation does not match.';
+      });
       return false;
     }
     setState(() => _stepError = null);
@@ -138,54 +144,67 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     final path = picked?.files.single.path;
     if (path == null || !mounted) return;
 
-    final phraseCtrl = TextEditingController();
+    final controller = ref.read(vaultControllerProvider.notifier);
+    List<String> enteredWords = <String>[];
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Restore Offline .aegis Archive'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Text(
-              'Archive: $path',
-              style: const TextStyle(fontSize: 12, color: YataColors.textSecondary),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: phraseCtrl,
-              maxLines: 3,
-              decoration: const InputDecoration(
-                labelText: '12 or 24-word BIP-39 Seed Phrase',
-                hintText: 'Enter the seed phrase that encrypted this backup',
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Restore Offline .aegis Archive'),
+          content: SizedBox(
+            width: 520,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    'Archive: $path',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: YataColors.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Bip39WordKeyboard.phrase(
+                    compact: true,
+                    words: enteredWords,
+                    onWordsChanged: (w) =>
+                        setDialogState(() => enteredWords = w),
+                    suggestWords: (prefix, limit) =>
+                        controller.suggestBip39Words(prefix, limit: limit),
+                  ),
+                ],
               ),
+            ),
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: enteredWords.length == 12 || enteredWords.length == 24
+                  ? () => Navigator.pop(ctx, true)
+                  : null,
+              child: const Text('Verify & Restore'),
             ),
           ],
         ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Verify & Restore'),
-          ),
-        ],
       ),
     );
     if (confirmed == true && mounted) {
-      await ref.read(vaultControllerProvider.notifier).importAegisBackup(
-            archivePath: path,
-            mnemonic: phraseCtrl.text.trim(),
-          );
+      await controller.importAegisBackup(
+        archivePath: path,
+        mnemonic: enteredWords.join(' '),
+      );
     }
-    phraseCtrl.dispose();
+    enteredWords = <String>[];
   }
 
   Future<void> _finalizeVaultCreation() async {
     final phrase = _importExistingPhraseMode
-        ? _importPhraseController.text.trim()
+        ? _importedWords.join(' ')
         : _words.join(' ');
     final policy = SecurityPolicy(
       checkinIntervalMinutes: _checkinMinutes,
@@ -195,7 +214,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     final secretHex =
         await ref.read(vaultControllerProvider.notifier).createVault(
               mnemonic: phrase,
-              sessionPin: _pinController.text.trim(),
+              sessionPin: _pinFirst,
               policy: policy,
               enableBleSimulator: _useSimulatorMode,
               hardwareDeviceId:
@@ -432,6 +451,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
 
   Widget _buildSeedStep() {
     if (_importExistingPhraseMode) {
+      final controller = ref.read(vaultControllerProvider.notifier);
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
@@ -441,18 +461,20 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
           ),
           const SizedBox(height: 10),
           const Text(
-            'YataVault derives your 256-bit Master Key locally using Argon2id (64 MiB). Your phrase is never written to disk.',
+            'YataVault derives your 256-bit Master Key locally into non-pageable RAM using Argon2id (64 MiB). Your phrase is entered strictly via the isolated keyboard and never touches OS IME caches.',
             style: TextStyle(color: YataColors.textSecondary, fontSize: 13),
           ),
           const SizedBox(height: 16),
-          TextField(
-            key: const Key('onboarding_import_phrase_field'),
-            controller: _importPhraseController,
-            maxLines: 4,
-            decoration: const InputDecoration(
-              labelText: 'BIP-39 Seed Phrase (space-separated)',
-              hintText: 'word1 word2 word3 ...',
+          Bip39WordKeyboard.phrase(
+            key: const Key('onboarding_import_bip39_keyboard'),
+            words: _importedWords,
+            obscureWords: _obscureImportedPhrase,
+            onToggleObscure: () => setState(
+              () => _obscureImportedPhrase = !_obscureImportedPhrase,
             ),
+            onWordsChanged: (w) => setState(() => _importedWords = w),
+            suggestWords: (prefix, limit) =>
+                controller.suggestBip39Words(prefix, limit: limit),
           ),
           const SizedBox(height: 18),
           Row(
@@ -463,11 +485,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
               ),
               const Spacer(),
               FilledButton(
+                key: const Key('onboarding_import_validate_btn'),
                 onPressed: () {
-                  final phrase = _importPhraseController.text.trim();
-                  final ok = ref
-                      .read(vaultControllerProvider.notifier)
-                      .validateMnemonic(phrase);
+                  final phrase = _importedWords.join(' ').trim();
+                  final ok = controller.validateMnemonic(phrase);
                   if (!ok) {
                     setState(
                       () => _stepError =
@@ -594,6 +615,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   }
 
   Widget _buildQuizStep() {
+    final controller = ref.read(vaultControllerProvider.notifier);
+    final activeSlot = _activeQuizIndex ??
+        (_quizIndices.isNotEmpty ? _quizIndices.first : null);
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
@@ -603,26 +628,92 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         ),
         const SizedBox(height: 8),
         const Text(
-          'Enter the 4 requested words from your offline written backup to confirm you can recover from COLD_LOCKED.',
+          'Tap each word slot below and choose the matching word using YataVault\'s isolated BIP-39 keyboard (zero OS keyboard caching).',
           style: TextStyle(color: YataColors.textSecondary, fontSize: 13),
         ),
-        const SizedBox(height: 16),
-        ..._quizIndices.map((idx) {
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: TextField(
-              key: Key('quiz_word_field_$idx'),
-              controller: _quizControllers[idx],
-              autocorrect: false,
-              enableSuggestions: false,
-              decoration: InputDecoration(
-                labelText: 'Word #${idx + 1}',
-                hintText: 'Enter exact word #${idx + 1}',
+        const SizedBox(height: 14),
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          children: _quizIndices.map((idx) {
+            final answer = _quizAnswers[idx] ?? '';
+            final isSelected = idx == activeSlot;
+            final hasValue = answer.isNotEmpty;
+            return InkWell(
+              key: Key('quiz_word_slot_$idx'),
+              borderRadius: BorderRadius.circular(10),
+              onTap: () => setState(() => _activeQuizIndex = idx),
+              child: Container(
+                width: 146,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  color: isSelected
+                      ? YataColors.accentPrimary.withValues(alpha: 0.14)
+                      : YataColors.bgElevated,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: isSelected
+                        ? YataColors.accentPrimary
+                        : (hasValue
+                            ? YataColors.statusUnlocked.withValues(alpha: 0.6)
+                            : YataColors.borderSubtle),
+                    width: isSelected ? 1.8 : 1.0,
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      'Word #${idx + 1}',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: isSelected
+                            ? YataColors.accentPrimary
+                            : YataColors.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      hasValue ? answer : 'Tap to enter...',
+                      style: TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: hasValue
+                            ? YataColors.textPrimary
+                            : YataColors.textMuted,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
-          );
-        }),
-        const SizedBox(height: 8),
+            );
+          }).toList(),
+        ),
+        const SizedBox(height: 14),
+        Bip39WordKeyboard.singleWord(
+          key: const Key('onboarding_quiz_bip39_keyboard'),
+          suggestWords: (prefix, limit) =>
+              controller.suggestBip39Words(prefix, limit: limit),
+          onWordSelected: (word) {
+            if (activeSlot == null) return;
+            setState(() {
+              _quizAnswers[activeSlot] = word;
+              _stepError = null;
+              // Advance to next unfilled quiz slot automatically.
+              final nextEmpty = _quizIndices.cast<int?>().firstWhere(
+                    (i) => i != null && (_quizAnswers[i] ?? '').isEmpty,
+                    orElse: () => null,
+                  );
+              if (nextEmpty != null) {
+                _activeQuizIndex = nextEmpty;
+              }
+            });
+          },
+        ),
+        const SizedBox(height: 14),
         Row(
           children: <Widget>[
             TextButton(
@@ -646,6 +737,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   }
 
   Widget _buildPinStep() {
+    final activePin = _confirmingPin ? _pinConfirm : _pinFirst;
+    final pinReady =
+        _pinFirst.length == 6 && _pinConfirm.length == 6 && _pinFirst == _pinConfirm;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
@@ -655,36 +750,95 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         ),
         const SizedBox(height: 8),
         const Text(
-          'Used to confirm presence during hourly check-ins or cancel a 15–30s grace warning. 3 wrong PINs immediately zeroize RAM.',
+          'Entered via YataVault\'s isolated keypad (zero OS keyboard caching). Used during hourly check-ins or 15-30s grace warnings. 3 wrong PINs purge RAM.',
           style: TextStyle(color: YataColors.textSecondary, fontSize: 13),
         ),
-        const SizedBox(height: 16),
-        TextField(
-          key: const Key('onboarding_pin_field'),
-          controller: _pinController,
-          keyboardType: TextInputType.number,
-          obscureText: true,
-          maxLength: 6,
-          decoration: const InputDecoration(
-            labelText: '6-Digit Session PIN',
-            hintText: '••••••',
-          ),
-        ),
-        const SizedBox(height: 8),
-        TextField(
-          key: const Key('onboarding_pin_confirm_field'),
-          controller: _pinConfirmController,
-          keyboardType: TextInputType.number,
-          obscureText: true,
-          maxLength: 6,
-          decoration: const InputDecoration(
-            labelText: 'Confirm 6-Digit Session PIN',
-            hintText: '••••••',
+        const SizedBox(height: 14),
+        Center(
+          child: Column(
+            children: <Widget>[
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                decoration: BoxDecoration(
+                  color: pinReady
+                      ? YataColors.statusUnlocked.withValues(alpha: 0.14)
+                      : YataColors.bgElevated,
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(
+                    color: pinReady
+                        ? YataColors.statusUnlocked.withValues(alpha: 0.55)
+                        : YataColors.borderSubtle,
+                  ),
+                ),
+                child: Text(
+                  pinReady
+                      ? '6-Digit Session PIN Confirmed'
+                      : (_confirmingPin
+                          ? 'Step 2 of 2: Re-enter 6-Digit PIN to Confirm'
+                          : 'Step 1 of 2: Enter New 6-Digit Session PIN'),
+                  key: const Key('onboarding_pin_stage_label'),
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: pinReady
+                        ? YataColors.statusUnlocked
+                        : YataColors.accentPrimary,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              SecurePinKeypad(
+                key: const Key('onboarding_pin_keypad'),
+                compact: true,
+                value: activePin,
+                accentColor: pinReady
+                    ? YataColors.statusUnlocked
+                    : YataColors.accentPrimary,
+                onChanged: (next) {
+                  setState(() {
+                    _stepError = null;
+                    if (_confirmingPin) {
+                      _pinConfirm = next;
+                    } else {
+                      _pinFirst = next;
+                    }
+                  });
+                },
+                onCompleted: (completed) {
+                  setState(() {
+                    if (!_confirmingPin) {
+                      _pinFirst = completed;
+                      _pinConfirm = '';
+                      _confirmingPin = true;
+                    } else {
+                      _pinConfirm = completed;
+                      if (_pinConfirm != _pinFirst) {
+                        _stepError = 'Session PIN confirmation does not match.';
+                        _pinConfirm = '';
+                      } else {
+                        _stepError = null;
+                      }
+                    }
+                  });
+                },
+              ),
+              if (_confirmingPin)
+                TextButton(
+                  key: const Key('onboarding_pin_reset_btn'),
+                  onPressed: () => setState(() {
+                    _pinFirst = '';
+                    _pinConfirm = '';
+                    _confirmingPin = false;
+                    _stepError = null;
+                  }),
+                  child: const Text('Start Over / Re-enter PIN'),
+                ),
+            ],
           ),
         ),
         const SizedBox(height: 12),
         Text(
-          'Grace Warning Countdown: $_graceSeconds seconds (15–30s)',
+          'Grace Warning Countdown: $_graceSeconds seconds (15-30s)',
           style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
         ),
         Slider(

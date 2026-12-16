@@ -17,6 +17,8 @@ use subtle::ConstantTimeEq;
 use thiserror::Error;
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
+use crate::crypto::PinnedSecret;
+
 type HmacSha256 = Hmac<Sha256>;
 
 /// GATT Service and Characteristic UUIDs for YataVault BLE Fob.
@@ -76,22 +78,22 @@ pub enum BleAuthError {
 }
 
 /// 256-bit shared secret between one YataVault host device slot and the companion BLE fob.
-/// Deterministically zeroized when dropped.
+/// Held in a dedicated non-pageable [`PinnedSecret`] page and deterministically zeroized on drop.
 #[derive(Zeroize, ZeroizeOnDrop)]
 pub struct BlePairingSecret {
-    secret: Zeroizing<[u8; PAIRING_SECRET_LEN]>,
+    secret: PinnedSecret<PAIRING_SECRET_LEN>,
 }
 
 impl BlePairingSecret {
     pub fn generate() -> Self {
-        let mut bytes = Zeroizing::new([0u8; PAIRING_SECRET_LEN]);
-        OsRng.fill_bytes(&mut *bytes);
-        Self { secret: bytes }
+        let mut secret = PinnedSecret::<PAIRING_SECRET_LEN>::new_zeroed();
+        OsRng.fill_bytes(secret.as_mut_bytes());
+        Self { secret }
     }
 
     pub fn from_bytes(raw: [u8; PAIRING_SECRET_LEN]) -> Self {
         Self {
-            secret: Zeroizing::new(raw),
+            secret: PinnedSecret::new(raw),
         }
     }
 
@@ -106,23 +108,27 @@ impl BlePairingSecret {
                 actual: decoded.len(),
             });
         }
-        let mut arr = Zeroizing::new([0u8; PAIRING_SECRET_LEN]);
-        arr.copy_from_slice(&decoded);
-        Ok(Self { secret: arr })
+        let mut secret = PinnedSecret::<PAIRING_SECRET_LEN>::new_zeroed();
+        secret.as_mut_bytes().copy_from_slice(&decoded);
+        Ok(Self { secret })
     }
 
     pub fn as_bytes(&self) -> &[u8; PAIRING_SECRET_LEN] {
-        &self.secret
+        self.secret.as_bytes()
+    }
+
+    pub fn is_pinned(&self) -> bool {
+        self.secret.is_pinned()
     }
 
     pub fn to_hex_zeroizing(&self) -> Zeroizing<String> {
-        Zeroizing::new(hex::encode(&self.secret[..]))
+        Zeroizing::new(hex::encode(&self.secret.as_bytes()[..]))
     }
 
     pub fn clone_secret(&self) -> Self {
-        Self {
-            secret: self.secret.clone(),
-        }
+        let mut copy = PinnedSecret::<PAIRING_SECRET_LEN>::new_zeroed();
+        copy.as_mut_bytes().copy_from_slice(self.secret.as_bytes());
+        Self { secret: copy }
     }
 }
 
@@ -179,6 +185,10 @@ impl BleAuthSession {
 
     pub fn device_slot(&self) -> u8 {
         self.device_slot
+    }
+
+    pub fn is_secret_pinned(&self) -> bool {
+        self.secret.is_pinned()
     }
 
     pub fn last_rx_seq(&self) -> u32 {

@@ -20,6 +20,8 @@ class FakeVaultCryptoBridge implements VaultCryptoBridge {
   bool bleSimulatorMode = false;
   int bleDeviceSlot = 0;
   String? bleDeviceName;
+  bool memoryPinned = true;
+  bool coreDumpsDisabled = true;
   int _nextSeq = 1;
   int _lastRxSeq = 0;
 
@@ -43,10 +45,49 @@ class FakeVaultCryptoBridge implements VaultCryptoBridge {
     return wordCount == 12 ? sample12WordMnemonic : sample24WordMnemonic;
   }
 
+  static const List<String> _sampleWordlist = <String>[
+    'abandon',
+    'ability',
+    'able',
+    'about',
+    'above',
+    'absent',
+    'absorb',
+    'abstract',
+    'absurd',
+    'abuse',
+    'access',
+    'accident',
+    'account',
+    'accuse',
+    'achieve',
+    'acid',
+    'acoustic',
+    'acquire',
+    'across',
+    'act',
+    'action',
+    'actor',
+    'actress',
+    'actual',
+    'art',
+    'zoo',
+  ];
+
   @override
   bool validateBip39Mnemonic(String phrase) {
     final words = phrase.trim().split(RegExp(r'\s+'));
     return words.length == 12 || words.length == 24;
+  }
+
+  @override
+  List<String> bip39SuggestWords(String prefix, {int limit = 8}) {
+    final normalized = prefix.trim().toLowerCase();
+    if (normalized.isEmpty || limit <= 0) return const <String>[];
+    return _sampleWordlist
+        .where((w) => w.startsWith(normalized))
+        .take(limit)
+        .toList();
   }
 
   @override
@@ -64,6 +105,8 @@ class FakeVaultCryptoBridge implements VaultCryptoBridge {
       bleDeviceSlot: unlocked ? bleDeviceSlot : 0,
       bleDeviceName: unlocked ? bleDeviceName : null,
       failedPinAttempts: unlocked ? failedPins : 0,
+      memoryPinned: unlocked && memoryPinned,
+      coreDumpsDisabled: coreDumpsDisabled,
     );
   }
 

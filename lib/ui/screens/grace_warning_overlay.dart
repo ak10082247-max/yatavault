@@ -3,8 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:yatavault/core/theme/app_theme.dart';
 import 'package:yatavault/data/services/dead_mans_switch_controller.dart';
 import 'package:yatavault/domain/models/vault_models.dart';
+import 'package:yatavault/ui/widgets/secure_pin_keypad.dart';
 
-/// High-contrast `GRACE_WARNING` modal overlay shown for 15–30 seconds when
+/// High-contrast `GRACE_WARNING` modal overlay shown for 15-30 seconds when
 /// BLE proximity drops or the hourly check-in timer expires.
 class GraceWarningOverlay extends ConsumerStatefulWidget {
   const GraceWarningOverlay({super.key});
@@ -18,22 +19,14 @@ class _GraceWarningOverlayState extends ConsumerState<GraceWarningOverlay> {
   String _enteredPin = '';
   bool _verifying = false;
 
-  Future<void> _onDigit(String digit) async {
-    if (_verifying || _enteredPin.length >= 6) return;
-    setState(() => _enteredPin += digit);
-    if (_enteredPin.length == 6) {
-      await _submitPin();
-    }
+  @override
+  void dispose() {
+    _enteredPin = '';
+    super.dispose();
   }
 
-  void _onBackspace() {
-    if (_verifying || _enteredPin.isEmpty) return;
-    setState(() => _enteredPin = _enteredPin.substring(0, _enteredPin.length - 1));
-  }
-
-  Future<void> _submitPin() async {
+  Future<void> _submitPin(String pin) async {
     setState(() => _verifying = true);
-    final pin = _enteredPin;
     final ok = await ref
         .read(vaultControllerProvider.notifier)
         .submitGraceSessionPin(pin);
@@ -129,18 +122,11 @@ class _GraceWarningOverlayState extends ConsumerState<GraceWarningOverlay> {
                       ],
                     ),
                   ),
-                  const SizedBox(height: 16),
-                  const Text(
-                    'Enter 6-Digit Session PIN or tap BLE Fob ACK',
-                    style: TextStyle(
-                      color: YataColors.textSecondary,
-                      fontSize: 13,
-                    ),
-                  ),
                   if (state.errorMessage != null) ...<Widget>[
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 10),
                     Text(
                       state.errorMessage!,
+                      textAlign: TextAlign.center,
                       style: const TextStyle(
                         color: YataColors.statusColdLock,
                         fontSize: 12.5,
@@ -148,26 +134,16 @@ class _GraceWarningOverlayState extends ConsumerState<GraceWarningOverlay> {
                       ),
                     ),
                   ],
-                  const SizedBox(height: 16),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: List<Widget>.generate(6, (i) {
-                      final filled = i < _enteredPin.length;
-                      return Container(
-                        width: 16,
-                        height: 16,
-                        margin: const EdgeInsets.symmetric(horizontal: 7),
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: filled ? accent : Colors.transparent,
-                          border: Border.all(color: accent, width: 1.8),
-                        ),
-                      );
-                    }),
+                  const SizedBox(height: 14),
+                  SecurePinKeypad(
+                    value: _enteredPin,
+                    accentColor: accent,
+                    enabled: !_verifying,
+                    label: 'Enter 6-Digit Session PIN or tap BLE Fob ACK',
+                    onChanged: (next) => setState(() => _enteredPin = next),
+                    onCompleted: _submitPin,
                   ),
-                  const SizedBox(height: 18),
-                  _buildKeypad(),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 12),
                   if (state.ble.simulatorMode)
                     SizedBox(
                       width: double.infinity,
@@ -205,56 +181,6 @@ class _GraceWarningOverlayState extends ConsumerState<GraceWarningOverlay> {
           ),
         ),
       ),
-    );
-  }
-
-  Widget _buildKeypad() {
-    const rows = <List<String>>[
-      <String>['1', '2', '3'],
-      <String>['4', '5', '6'],
-      <String>['7', '8', '9'],
-      <String>['CLR', '0', 'DEL'],
-    ];
-
-    return Column(
-      children: rows.map((row) {
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: row.map((label) {
-              return Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                child: SizedBox(
-                  width: 78,
-                  height: 54,
-                  child: OutlinedButton(
-                    key: Key('pin_key_$label'),
-                    onPressed: _verifying
-                        ? null
-                        : () {
-                            if (label == 'CLR') {
-                              setState(() => _enteredPin = '');
-                            } else if (label == 'DEL') {
-                              _onBackspace();
-                            } else {
-                              _onDigit(label);
-                            }
-                          },
-                    child: Text(
-                      label,
-                      style: TextStyle(
-                        fontSize: label.length == 1 ? 20 : 12,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ),
-              );
-            }).toList(),
-          ),
-        );
-      }).toList(),
     );
   }
 }

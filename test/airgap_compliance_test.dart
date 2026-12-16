@@ -158,5 +158,41 @@ void main() {
       expect(espMain, contains('YATA-BLE-PANIC-V2'));
       expect(espMain, contains('YATA-BLE-ACK-V2'));
     });
+
+    test('Android, iOS, and macOS runners disable snapshots and state restoration', () {
+      final mainActivity = File(
+        'android/app/src/main/kotlin/dev/yatavault/yatavault/MainActivity.kt',
+      ).readAsStringSync();
+      expect(mainActivity, contains('FLAG_SECURE'));
+      expect(mainActivity, contains('onSaveInstanceState'));
+      expect(mainActivity, contains('outState.clear()'));
+
+      final iosAppDelegate =
+          File('ios/Runner/AppDelegate.swift').readAsStringSync();
+      expect(iosAppDelegate, contains('shouldSaveSecureApplicationState'));
+      expect(iosAppDelegate, contains('shouldRestoreSecureApplicationState'));
+      expect(iosAppDelegate, contains('privacyShieldView'));
+
+      final iosSceneDelegate =
+          File('ios/Runner/SceneDelegate.swift').readAsStringSync();
+      expect(iosSceneDelegate, contains('stateRestorationActivity'));
+      expect(iosSceneDelegate, contains('privacyShieldView'));
+
+      final macAppDelegate =
+          File('macos/Runner/AppDelegate.swift').readAsStringSync();
+      expect(macAppDelegate, contains('applicationSupportsSecureRestorableState'));
+      expect(
+        RegExp(
+          r'applicationSupportsSecureRestorableState[\s\S]*?return\s+false',
+        ).hasMatch(macAppDelegate),
+        isTrue,
+        reason: 'macOS AppDelegate must return false for secure restorable state',
+      );
+
+      final macWindow =
+          File('macos/Runner/MainFlutterWindow.swift').readAsStringSync();
+      expect(macWindow, contains('self.isRestorable = false'));
+      expect(macWindow, contains('self.sharingType = .none'));
+    });
   });
 }

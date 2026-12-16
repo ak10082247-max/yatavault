@@ -85,6 +85,10 @@ class VaultController extends Notifier<VaultAppState> {
     return _bridge.validateBip39Mnemonic(phrase);
   }
 
+  List<String> suggestBip39Words(String prefix, {int limit = 8}) {
+    return _bridge.bip39SuggestWords(prefix, limit: limit);
+  }
+
   BleGattSpecification getGattSpec() => _bridge.bleGattSpec();
 
   /// Creates a new vault during onboarding, derives MK via Argon2id into RAM,
@@ -775,9 +779,13 @@ class VaultController extends Notifier<VaultAppState> {
       clearGraceReason: true,
       sleepWindowActiveNow: sleepNow,
       failedPinAttempts: 0,
+      memoryPinned: status.memoryPinned,
+      coreDumpsDisabled: status.coreDumpsDisabled,
       isBusy: false,
       clearErrorMessage: true,
-      lastStatusMessage: 'Vault active — Master Key in volatile Rust RAM',
+      lastStatusMessage: status.memoryPinned
+          ? 'Vault active - Master Key locked in non-pageable Rust RAM'
+          : 'Vault active - Warning: OS quota prevented RAM pinning (mlock/VirtualLock)',
     );
 
     _mainTickTimer?.cancel();

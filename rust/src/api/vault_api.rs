@@ -34,6 +34,7 @@ fn manager() -> &'static VaultManager {
 
 #[flutter_rust_bridge::frb(init)]
 pub fn init_app() {
+    let _ = crate::init_yatavault();
     flutter_rust_bridge::setup_default_user_utils();
 }
 
@@ -49,6 +50,8 @@ pub struct VaultStatusDto {
     pub ble_device_slot: u8,
     pub ble_device_name: Option<String>,
     pub failed_pin_attempts: u8,
+    pub memory_pinned: bool,
+    pub core_dumps_disabled: bool,
 }
 
 impl From<VaultRuntimeStatus> for VaultStatusDto {
@@ -63,6 +66,8 @@ impl From<VaultRuntimeStatus> for VaultStatusDto {
             ble_device_slot: s.ble_device_slot,
             ble_device_name: s.ble_device_name,
             failed_pin_attempts: s.failed_pin_attempts,
+            memory_pinned: s.memory_pinned,
+            core_dumps_disabled: s.core_dumps_disabled,
         }
     }
 }
@@ -195,6 +200,20 @@ pub fn generate_bip39_mnemonic(word_count: u8) -> Result<String, String> {
 pub fn validate_bip39_mnemonic(phrase: String) -> bool {
     let phrase = Zeroizing::new(phrase);
     crypto::validate_mnemonic(&phrase)
+}
+
+#[flutter_rust_bridge::frb(sync)]
+pub fn bip39_suggest_words(prefix: String, limit: u32) -> Vec<String> {
+    let prefix = Zeroizing::new(prefix);
+    crypto::bip39_suggest_words(&prefix, limit as usize)
+}
+
+#[flutter_rust_bridge::frb(sync)]
+pub fn bip39_english_wordlist() -> Vec<String> {
+    crypto::bip39_english_wordlist()
+        .iter()
+        .map(|w| (*w).to_string())
+        .collect()
 }
 
 #[flutter_rust_bridge::frb(sync)]

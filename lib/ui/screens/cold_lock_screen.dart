@@ -3,9 +3,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:yatavault/core/theme/app_theme.dart';
 import 'package:yatavault/data/services/dead_mans_switch_controller.dart';
+import 'package:yatavault/ui/widgets/bip39_word_keyboard.dart';
 
 /// `COLD_LOCKED` screen shown whenever zero key material resides in RAM.
-/// Requires the full 12- or 24-word BIP-39 phrase to re-derive `MK` via Argon2id.
+/// Requires the full 12- or 24-word BIP-39 phrase entered via YataVault's
+/// isolated in-app BIP-39 keyboard (zero OS IME / keyboard cache exposure).
 class ColdLockScreen extends ConsumerStatefulWidget {
   const ColdLockScreen({super.key});
 
@@ -14,23 +16,22 @@ class ColdLockScreen extends ConsumerStatefulWidget {
 }
 
 class _ColdLockScreenState extends ConsumerState<ColdLockScreen> {
-  final TextEditingController _phraseController = TextEditingController();
+  List<String> _enteredWords = <String>[];
   bool _obscurePhrase = false;
 
   @override
   void dispose() {
-    _phraseController.clear();
-    _phraseController.dispose();
+    _enteredWords = <String>[];
     super.dispose();
   }
 
   Future<void> _unlock() async {
-    final phrase = _phraseController.text.trim();
+    final phrase = _enteredWords.join(' ').trim();
     final ok = await ref
         .read(vaultControllerProvider.notifier)
         .coldUnlock(mnemonic: phrase);
-    if (ok) {
-      _phraseController.clear();
+    if (ok && mounted) {
+      setState(() => _enteredWords = <String>[]);
     }
   }
 
@@ -41,11 +42,13 @@ class _ColdLockScreenState extends ConsumerState<ColdLockScreen> {
     );
     final path = picked?.files.single.path;
     if (path == null || !mounted) return;
-    final phrase = _phraseController.text.trim();
+    final phrase = _enteredWords.join(' ').trim();
     if (phrase.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Enter your BIP-39 seed phrase first, then tap Restore .aegis'),
+          content: Text(
+            'Enter your BIP-39 seed phrase via the isolated keyboard first, then tap Restore .aegis',
+          ),
         ),
       );
       return;
@@ -53,30 +56,26 @@ class _ColdLockScreenState extends ConsumerState<ColdLockScreen> {
     final ok = await ref
         .read(vaultControllerProvider.notifier)
         .importAegisBackup(archivePath: path, mnemonic: phrase);
-    if (ok) {
-      _phraseController.clear();
+    if (ok && mounted) {
+      setState(() => _enteredWords = <String>[]);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(vaultControllerProvider);
-    final wordsEntered = _phraseController.text
-        .trim()
-        .split(RegExp(r'\s+'))
-        .where((w) => w.isNotEmpty)
-        .length;
+    final controller = ref.read(vaultControllerProvider.notifier);
 
     return Scaffold(
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 560),
+            constraints: const BoxConstraints(maxWidth: 620),
             child: SingleChildScrollView(
-              padding: const EdgeInsets.all(24),
+              padding: const EdgeInsets.all(20),
               child: Card(
                 child: Padding(
-                  padding: const EdgeInsets.all(24),
+                  padding: const EdgeInsets.all(22),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: <Widget>[
@@ -114,7 +113,7 @@ class _ColdLockScreenState extends ConsumerState<ColdLockScreen> {
                                 ),
                                 SizedBox(height: 2),
                                 Text(
-                                  'Volatile RAM purged — 0 bytes of Master Key in memory',
+                                  'Volatile RAM purged - 0 bytes of Master Key in memory',
                                   style: TextStyle(
                                     color: YataColors.textSecondary,
                                     fontSize: 12.5,
@@ -161,43 +160,18 @@ class _ColdLockScreenState extends ConsumerState<ColdLockScreen> {
                           ),
                         ),
                       ],
-                      const SizedBox(height: 20),
-                      Row(
-                        children: <Widget>[
-                          Expanded(
-                            child: Text(
-                              'BIP-39 Seed Phrase ($wordsEntered words)',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w600,
-                                fontSize: 13,
-                              ),
-                            ),
-                          ),
-                          TextButton.icon(
-                            onPressed: () =>
-                                setState(() => _obscurePhrase = !_obscurePhrase),
-                            icon: Icon(
-                              _obscurePhrase
-                                  ? Icons.visibility_rounded
-                                  : Icons.visibility_off_rounded,
-                              size: 16,
-                            ),
-                            label: Text(_obscurePhrase ? 'Show' : 'Mask'),
-                          ),
-                        ],
-                      ),
-                      TextField(
-                        key: const Key('cold_unlock_phrase_field'),
-                        controller: _phraseController,
-                        obscureText: _obscurePhrase,
-                        maxLines: _obscurePhrase ? 1 : 4,
-                        autocorrect: false,
-                        enableSuggestions: false,
-                        onChanged: (_) => setState(() {}),
-                        decoration: const InputDecoration(
-                          hintText:
-                              'Enter your 12 or 24-word BIP-39 recovery phrase...',
-                        ),
+                      const SizedBox(height: 18),
+                      Bip39WordKeyboard.phrase(
+                        key: const Key('cold_unlock_bip39_keyboard'),
+                        words: _enteredWords,
+                        obscureWords: _obscurePhrase,
+                        enabled: !state.isBusy,
+                        onToggleObscure: () =>
+                            setState(() => _obscurePhrase = !_obscurePhrase),
+                        onWordsChanged: (words) =>
+                            setState(() => _enteredWords = words),
+                        suggestWords: (prefix, limit) =>
+                            controller.suggestBip39Words(prefix, limit: limit),
                       ),
                       const SizedBox(height: 18),
                       FilledButton.icon(

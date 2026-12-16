@@ -44,6 +44,8 @@ void main() {
         final phrase = bridge.generateBip39Mnemonic(24);
         expect(phrase.split(' ').length, 24);
         expect(bridge.validateBip39Mnemonic(phrase), isTrue);
+        expect(bridge.bip39SuggestWords('aban', limit: 8), <String>['abandon']);
+        expect(bridge.bip39SuggestWords('a', limit: 5).length, 5);
 
         final created = await bridge.createVault(
           vaultDir: vaultDir,
@@ -53,6 +55,8 @@ void main() {
         );
         expect(created.isUnlocked, isTrue);
         expect(created.keyFingerprint, isNotNull);
+        expect(created.memoryPinned, isTrue);
+        expect(created.coreDumpsDisabled, isTrue);
 
         // Encrypt item into UUID blob and decrypt strictly in memory
         final payload = Uint8List.fromList(

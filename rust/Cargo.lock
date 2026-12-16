@@ -2179,6 +2179,7 @@ dependencies = [
  "hayro-syntax",
  "hex",
  "hmac 0.12.1",
+ "libc",
  "png 0.17.16",
  "rand",
  "serde",
@@ -2188,6 +2189,7 @@ dependencies = [
  "tempfile",
  "thiserror",
  "uuid",
+ "windows-sys",
  "zeroize",
 ]
 

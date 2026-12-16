@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1193755381;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1607665355;
 
 // Section: executor
 
@@ -47,6 +47,68 @@ flutter_rust_bridge::frb_generated_default_handler!();
 
 // Section: wire_funcs
 
+fn wire__crate__api__vault_api__bip39_english_wordlist_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "bip39_english_wordlist",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::vault_api::bip39_english_wordlist())?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__vault_api__bip39_suggest_words_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "bip39_suggest_words",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_prefix = <String>::sse_decode(&mut deserializer);
+            let api_limit = <u32>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::vault_api::bip39_suggest_words(
+                    api_prefix, api_limit,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
 fn wire__crate__api__vault_api__ble_gatt_spec_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -1581,6 +1643,8 @@ impl SseDecode for crate::api::vault_api::VaultStatusDto {
         let mut var_bleDeviceSlot = <u8>::sse_decode(deserializer);
         let mut var_bleDeviceName = <Option<String>>::sse_decode(deserializer);
         let mut var_failedPinAttempts = <u8>::sse_decode(deserializer);
+        let mut var_memoryPinned = <bool>::sse_decode(deserializer);
+        let mut var_coreDumpsDisabled = <bool>::sse_decode(deserializer);
         return crate::api::vault_api::VaultStatusDto {
             is_unlocked: var_isUnlocked,
             vault_id: var_vaultId,
@@ -1591,6 +1655,8 @@ impl SseDecode for crate::api::vault_api::VaultStatusDto {
             ble_device_slot: var_bleDeviceSlot,
             ble_device_name: var_bleDeviceName,
             failed_pin_attempts: var_failedPinAttempts,
+            memory_pinned: var_memoryPinned,
+            core_dumps_disabled: var_coreDumpsDisabled,
         };
     }
 }
@@ -1611,76 +1677,76 @@ fn pde_ffi_dispatcher_primary_impl(
 ) {
     // Codec=Pde (Serialization + dispatch), see doc to use other codecs
     match func_id {
-        9 => wire__crate__api__vault_api__create_vault_impl(port, ptr, rust_vec_len, data_len),
-        10 => {
+        11 => wire__crate__api__vault_api__create_vault_impl(port, ptr, rust_vec_len, data_len),
+        12 => {
             wire__crate__api__vault_api__delete_vault_item_impl(port, ptr, rust_vec_len, data_len)
         }
-        11 => wire__crate__api__vault_api__export_aegis_archive_impl(
+        13 => wire__crate__api__vault_api__export_aegis_archive_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        12 => wire__crate__api__vault_api__export_vault_item_plaintext_impl(
+        14 => wire__crate__api__vault_api__export_vault_item_plaintext_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        16 => wire__crate__api__vault_api__import_aegis_archive_impl(
+        18 => wire__crate__api__vault_api__import_aegis_archive_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        17 => wire__crate__api__vault_api__init_app_impl(port, ptr, rust_vec_len, data_len),
-        20 => wire__crate__api__vault_api__pair_ble_token_impl(port, ptr, rust_vec_len, data_len),
-        21 => wire__crate__api__vault_api__put_vault_item_impl(port, ptr, rust_vec_len, data_len),
-        22 => wire__crate__api__vault_api__read_vault_item_in_memory_impl(
+        19 => wire__crate__api__vault_api__init_app_impl(port, ptr, rust_vec_len, data_len),
+        22 => wire__crate__api__vault_api__pair_ble_token_impl(port, ptr, rust_vec_len, data_len),
+        23 => wire__crate__api__vault_api__put_vault_item_impl(port, ptr, rust_vec_len, data_len),
+        24 => wire__crate__api__vault_api__read_vault_item_in_memory_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        23 => wire__crate__api__vault_api__render_vault_document_in_memory_impl(
+        25 => wire__crate__api__vault_api__render_vault_document_in_memory_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        24 => wire__crate__api__vault_api__render_vault_pdf_page_in_memory_impl(
+        26 => wire__crate__api__vault_api__render_vault_pdf_page_in_memory_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        25 => wire__crate__api__vault_api__save_vault_presentation_impl(
+        27 => wire__crate__api__vault_api__save_vault_presentation_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        26 => wire__crate__api__vault_api__save_vault_spreadsheet_impl(
+        28 => wire__crate__api__vault_api__save_vault_spreadsheet_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        27 => wire__crate__api__vault_api__save_vault_word_document_impl(
+        29 => wire__crate__api__vault_api__save_vault_word_document_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        28 => wire__crate__api__vault_api__unlock_vault_impl(port, ptr, rust_vec_len, data_len),
-        29 => wire__crate__api__vault_api__unpair_ble_token_impl(port, ptr, rust_vec_len, data_len),
-        30 => {
+        30 => wire__crate__api__vault_api__unlock_vault_impl(port, ptr, rust_vec_len, data_len),
+        31 => wire__crate__api__vault_api__unpair_ble_token_impl(port, ptr, rust_vec_len, data_len),
+        32 => {
             wire__crate__api__vault_api__update_session_pin_impl(port, ptr, rust_vec_len, data_len)
         }
-        31 => {
+        33 => {
             wire__crate__api__vault_api__update_vault_policy_impl(port, ptr, rust_vec_len, data_len)
         }
-        34 => {
+        36 => {
             wire__crate__api__vault_api__verify_session_pin_impl(port, ptr, rust_vec_len, data_len)
         }
         _ => unreachable!(),
@@ -1695,39 +1761,41 @@ fn pde_ffi_dispatcher_sync_impl(
 ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
     // Codec=Pde (Serialization + dispatch), see doc to use other codecs
     match func_id {
-        1 => wire__crate__api__vault_api__ble_gatt_spec_impl(ptr, rust_vec_len, data_len),
-        2 => wire__crate__api__vault_api__ble_issue_challenge_impl(ptr, rust_vec_len, data_len),
-        3 => wire__crate__api__vault_api__ble_simulator_respond_heartbeat_impl(
+        1 => wire__crate__api__vault_api__bip39_english_wordlist_impl(ptr, rust_vec_len, data_len),
+        2 => wire__crate__api__vault_api__bip39_suggest_words_impl(ptr, rust_vec_len, data_len),
+        3 => wire__crate__api__vault_api__ble_gatt_spec_impl(ptr, rust_vec_len, data_len),
+        4 => wire__crate__api__vault_api__ble_issue_challenge_impl(ptr, rust_vec_len, data_len),
+        5 => wire__crate__api__vault_api__ble_simulator_respond_heartbeat_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        4 => wire__crate__api__vault_api__ble_simulator_sign_grace_ack_impl(
+        6 => wire__crate__api__vault_api__ble_simulator_sign_grace_ack_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        5 => {
+        7 => {
             wire__crate__api__vault_api__ble_simulator_sign_panic_impl(ptr, rust_vec_len, data_len)
         }
-        6 => wire__crate__api__vault_api__ble_verify_and_execute_panic_impl(
+        8 => wire__crate__api__vault_api__ble_verify_and_execute_panic_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        7 => wire__crate__api__vault_api__ble_verify_grace_ack_impl(ptr, rust_vec_len, data_len),
-        8 => wire__crate__api__vault_api__ble_verify_heartbeat_impl(ptr, rust_vec_len, data_len),
-        13 => {
+        9 => wire__crate__api__vault_api__ble_verify_grace_ack_impl(ptr, rust_vec_len, data_len),
+        10 => wire__crate__api__vault_api__ble_verify_heartbeat_impl(ptr, rust_vec_len, data_len),
+        15 => {
             wire__crate__api__vault_api__generate_bip39_mnemonic_impl(ptr, rust_vec_len, data_len)
         }
-        14 => wire__crate__api__vault_api__get_vault_policy_impl(ptr, rust_vec_len, data_len),
-        15 => wire__crate__api__vault_api__get_vault_status_impl(ptr, rust_vec_len, data_len),
-        18 => wire__crate__api__vault_api__list_vault_items_impl(ptr, rust_vec_len, data_len),
-        19 => wire__crate__api__vault_api__lock_vault_impl(ptr, rust_vec_len, data_len),
-        32 => {
+        16 => wire__crate__api__vault_api__get_vault_policy_impl(ptr, rust_vec_len, data_len),
+        17 => wire__crate__api__vault_api__get_vault_status_impl(ptr, rust_vec_len, data_len),
+        20 => wire__crate__api__vault_api__list_vault_items_impl(ptr, rust_vec_len, data_len),
+        21 => wire__crate__api__vault_api__lock_vault_impl(ptr, rust_vec_len, data_len),
+        34 => {
             wire__crate__api__vault_api__validate_bip39_mnemonic_impl(ptr, rust_vec_len, data_len)
         }
-        33 => wire__crate__api__vault_api__vault_exists_impl(ptr, rust_vec_len, data_len),
+        35 => wire__crate__api__vault_api__vault_exists_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -1973,6 +2041,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::vault_api::VaultStatusDto {
             self.ble_device_slot.into_into_dart().into_dart(),
             self.ble_device_name.into_into_dart().into_dart(),
             self.failed_pin_attempts.into_into_dart().into_dart(),
+            self.memory_pinned.into_into_dart().into_dart(),
+            self.core_dumps_disabled.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -2269,6 +2339,8 @@ impl SseEncode for crate::api::vault_api::VaultStatusDto {
         <u8>::sse_encode(self.ble_device_slot, serializer);
         <Option<String>>::sse_encode(self.ble_device_name, serializer);
         <u8>::sse_encode(self.failed_pin_attempts, serializer);
+        <bool>::sse_encode(self.memory_pinned, serializer);
+        <bool>::sse_encode(self.core_dumps_disabled, serializer);
     }
 }
 
