@@ -1,275 +1,162 @@
-# YataVault BLE Proximity & Panic Token Protocol Specification (`SPEC_BLE_PROTOCOL.md`)
+# YataVault BLE Proximity & Panic Token Protocol Specification (v2)
 
-**Protocol Version:** `0x01`  
-**Target Firmware Platforms:** Nordic nRF52840 / nRF52832 (Zephyr / SoftDevice) and Espressif ESP32-C3 / ESP32-S3 (ESP-IDF NimBLE)  
-**Host Application:** YataVault Central (iOS, Android, macOS, Windows via `flutter_blue_plus` + Rust `yatavault_core::ble_auth`)  
-**License:** GNU AGPL-3.0-only
+Protocol Version: `0x02`
+Target Firmware Platforms: Espressif ESP32-C3 / ESP32-S3 (NimBLE) and Nordic nRF52840 / nRF52832 (Zephyr / SoftDevice)
+Host Application: YataVault Central (iOS, Android, macOS, Windows via `flutter_blue_plus` + Rust `yatavault_core::ble_auth`)
+License: GNU GPL-3.0-only
 
----
+## 1. Security Goals & Multi-Device Model
 
-## 1. Security Goals & Threat Model
+A single physical YataVault keyfob protects up to 4 independent user devices simultaneously (slots `0` through `3`, e.g., slot 0 = phone, slot 1 = laptop, slot 2 = tablet):
 
-The companion YataVault BLE hardware fob provides two cryptographic physical-presence assurances for an air-gapped vault:
-
-1. **Authenticated Proximity Heartbeat (Dead-Man's Tether):** Proves the physical hardware token is within close BLE range of the host device. If the token leaves range or enters a Faraday pouch, the host transitions `ACTIVE_UNLOCKED -> GRACE_WARNING` and purges the Master Encryption Key (`MK`) from volatile RAM after the configurable 15–30 second grace period.
-2. **Instant Cryptographic Panic Lock (`LOCK_NOW`):** Pressing the recessed tactile panic button on the hardware fob sends a signed challenge-response `LOCK_NOW` notification that **immediately** zeroes `MK` in Rust volatile RAM (`COLD_LOCKED`), bypassing the grace countdown.
-
-### Defenses Enforced at the Protocol Layer
-- **Anti-Spoofing:** Every heartbeat, `LOCK_NOW` panic packet, and `GRACE_ACK` button tap is authenticated with **HMAC-SHA256** using a 256-bit shared pairing secret (`K_ble`) generated from the OS CSPRNG and stored exclusively inside the AES-256-GCM encrypted `vault_index.enc` on the host and protected flash/OTP on the fob.
-- **Anti-Replay:** Every packet carries a strictly increasing 32-bit unsigned little-endian sequence number (`seq`) **and** binds to the host's fresh 128-bit random challenge nonce (`challenge_nonce`). Replaying any captured BLE frame (including a previous `LOCK_NOW` or valid heartbeat) is rejected deterministically by the Rust core (`BleAuthError::ReplayDetected` / `ChallengeMismatch`).
-- **Constant-Time Verification:** Host MAC verification uses `subtle::ConstantTimeEq` to prevent timing side-channels.
-- **Zero Cleartext Identifiers:** The advertising payload exposes no user identity, vault ID, or pairing secret.
-
----
+- **Independent Per-Device Secrets:** Each slot holds its own 256-bit shared secret `K_ble[slot]` provisioned out-of-band over USB-C serial and persisted in protected NVS flash. Compromising one host device does not expose the pairing key of any other paired device.
+- **Concurrent Proximity Tether:** Each connected host runs its own challenge-response loop on its assigned slot. Walking away from a desk drops heartbeats on every paired device simultaneously.
+- **Multi-Device Panic Fan-Out:** Triggering panic on the fob iterates through all armed slots, signs a separate `LOCK_NOW` (`0xFF`) packet for each slot using that slot's `K_ble[slot]`, `active_nonce[slot]`, and monotonic `seq[slot]`, and transmits notifications to every connected host within milliseconds.
+- **Anti-Replay & Sequence-Spam DoS Resistance:** Every packet carries a strictly increasing `u32` little-endian sequence number (`seq`) and echoes the host's 128-bit challenge nonce. The host NEVER advances `last_rx_seq` or `next_tx_seq` until AFTER constant-time HMAC-SHA256 verification succeeds, so an attacker flooding arbitrary or high-sequence packets cannot desynchronize the session.
+- **Cross-Slot Isolation:** `device_slot` is bound directly inside every HMAC-SHA256 preimage, preventing packets signed for slot 0 from being replayed onto slot 1.
 
 ## 2. GATT Profile & UUID Assignments
 
 All custom 128-bit UUIDs share the base namespace `7a8fXXXX-4b6c-4e1a-9d2b-596174615631` (ASCII suffix `"YataV1"` = `59 61 74 61 56 31`).
 
-| Attribute | UUID | Properties | Max Payload | Direction |
+| Attribute | UUID | Properties | Payload Length | Direction |
 | :--- | :--- | :--- | :---: | :--- |
-| **YataVault Primary Service** | `7a8f0001-4b6c-4e1a-9d2b-596174615631` | Primary Service | — | Peripheral |
-| **`CHALLENGE_WRITE`** | `7a8f0002-4b6c-4e1a-9d2b-596174615631` | `Write`, `Write Without Response` | 22 bytes | Central → Fob |
-| **`HEARTBEAT_NOTIFY`** | `7a8f0003-4b6c-4e1a-9d2b-596174615631` | `Notify` (CCCD `0x2902`) | 48 bytes | Fob → Central |
-| **`PANIC_NOTIFY`** | `7a8f0004-4b6c-4e1a-9d2b-596174615631` | `Notify`, `Indicate` (CCCD `0x2902`) | 54 bytes | Fob → Central |
-| **`CONTROL_ACK`** | `7a8f0005-4b6c-4e1a-9d2b-596174615631` | `Notify`, `Write` (CCCD `0x2902`) | 54 bytes | Bidirectional |
+| Primary Service | `7a8f0001-4b6c-4e1a-9d2b-596174615631` | Primary Service | - | Peripheral |
+| `CHALLENGE_WRITE` | `7a8f0002-4b6c-4e1a-9d2b-596174615631` | Write, Write Without Response | 23 bytes | Central -> Fob |
+| `HEARTBEAT_NOTIFY` | `7a8f0003-4b6c-4e1a-9d2b-596174615631` | Notify (CCCD `0x2902`) | 49 bytes | Fob -> Central |
+| `PANIC_NOTIFY` | `7a8f0004-4b6c-4e1a-9d2b-596174615631` | Notify, Indicate (CCCD `0x2902`) | 55 bytes | Fob -> Central |
+| `CONTROL_ACK` | `7a8f0005-4b6c-4e1a-9d2b-596174615631` | Notify, Write (CCCD `0x2902`) | 55 bytes | Bidirectional |
 
-### BLE Link-Layer Parameters (Recommended Firmware Defaults)
-- **Advertising Name:** `YataFob-XXXX` (last 4 hex chars of static random BD_ADDR)
-- **Advertising Data:** Flags (`0x06`, LE General Discoverable, BR/EDR Not Supported) + Complete List of 128-bit Service UUIDs containing `7a8f0001-4b6c-4e1a-9d2b-596174615631`.
-- **Advertising Interval:** `250 ms` (fast pairing) / `1000 ms` (idle low-power)
-- **Connection Interval:** `100 ms – 200 ms` (slave latency `0`, supervision timeout `4000 ms`)
-- **ATT MTU:** Negotiate `>= 64` bytes (default 23-byte ATT MTU is insufficient for single-notification 54-byte packets; firmware MUST enable Data Length Extension / MTU `>= 64` and prefer `247`).
-- **TX Power:** `0 dBm` default (optional `-8 dBm` proximity-tight mode for ~2 m Faraday-sensitive tether).
-
----
+Recommended link parameters:
+- Advertising Name: `YataFob-XXXX` (last 4 hex chars of device MAC)
+- Advertising Data: Flags (`0x06`) + Complete 128-bit Service UUID `7a8f0001-4b6c-4e1a-9d2b-596174615631`
+- Max Concurrent Connections: `4` (NimBLE `CONFIG_BT_NIMBLE_MAX_CONNECTIONS=4`)
+- ATT MTU: Negotiate `>= 64` bytes (prefer `247`) so 55-byte notifications transmit in a single ATT frame
+- Connection Interval: `100 ms - 200 ms`, supervision timeout `4000 ms`
 
 ## 3. Byte-Level Packet Formats
 
-All multi-byte integers are **Little-Endian (`LE`)**. No padding bytes exist between fields.
+All multi-byte integers are Little-Endian (`LE`) with zero padding bytes.
 
-### 3.1 Central → Fob: Challenge Packet (`CHALLENGE_WRITE`, 22 bytes)
+### 3.1 Central -> Fob: Challenge Packet (`CHALLENGE_WRITE`, 23 bytes)
 
-Written by YataVault Central every heartbeat interval (default `3 seconds`) and immediately upon GATT subscription.
+Sent by each connected Central every 3 seconds (default heartbeat tick) and immediately after subscribing to notifications.
 
-| Byte Offset | Length | Type | Field Name | Description |
+| Offset | Length | Type | Field | Description |
 | :---: | :---: | :---: | :--- | :--- |
-| `0` | 1 | `u8` | `version` | Must be `0x01` |
+| `0` | 1 | `u8` | `version` | Must be `0x02` |
 | `1` | 1 | `u8` | `cmd` | `0x01` = `CMD_HEARTBEAT_CHALLENGE`, `0x02` = `CMD_PANIC_ARM_CHALLENGE` |
-| `2..6` | 4 | `u32 LE` | `seq` | Strictly monotonic challenge sequence counter (`>= 1`) |
-| `6..22` | 16 | `[u8; 16]` | `challenge_nonce` | 128-bit CSPRNG nonce generated by Central |
+| `2` | 1 | `u8` | `device_slot` | Target pairing slot (`0..=3`) |
+| `3..7` | 4 | `u32 LE` | `seq` | Strictly monotonic challenge sequence (`>= 1`, `< u32::MAX`) |
+| `7..23` | 16 | `[u8; 16]` | `challenge_nonce` | 128-bit CSPRNG nonce generated by Central |
 
-**Firmware Rule:** On receiving a valid 22-byte challenge (`version == 0x01`, `seq > last_seen_seq`), the fob stores `(active_seq = seq, active_nonce = challenge_nonce)` in RAM. If `cmd == 0x01`, the fob immediately computes and notifies a 48-byte `HEARTBEAT_NOTIFY` packet.
+Firmware rule: Verify `version == 0x02` and `device_slot < 4` and that the slot is provisioned with a secret. Store `(conn_handle, active_seq = seq, active_nonce = challenge_nonce, armed = true)` on that slot. If `cmd == 0x01`, immediately compute and notify a 49-byte `HEARTBEAT_NOTIFY` packet back to that slot's `conn_handle`.
 
----
+### 3.2 Fob -> Central: Heartbeat Response (`HEARTBEAT_NOTIFY`, 49 bytes)
 
-### 3.2 Fob → Central: Heartbeat Response Packet (`HEARTBEAT_NOTIFY`, 48 bytes)
-
-| Byte Offset | Length | Type | Field Name | Description |
+| Offset | Length | Type | Field | Description |
 | :---: | :---: | :---: | :--- | :--- |
-| `0` | 1 | `u8` | `version` | Must be `0x01` |
+| `0` | 1 | `u8` | `version` | `0x02` |
 | `1` | 1 | `u8` | `flags` | Bitmask: `0x01` = `PROXIMITY_OK`, `0x02` = `BUTTON_HELD`, `0x04` = `LOW_BATTERY` |
-| `2..6` | 4 | `u32 LE` | `seq` | Echo of `challenge.seq` |
-| `6..14` | 8 | `[u8; 8]` | `fob_nonce` | 64-bit hardware RNG nonce generated on the fob |
-| `14` | 1 | `u8` | `battery_pct` | Battery percentage (`0..=100`) |
-| `15` | 1 | `i8` | `rssi_hint_dbm` | Two's-complement signed dBm reading (e.g., `-52` = `0xCC`) |
-| `16..48` | 32 | `[u8; 32]` | `hmac_sha256` | `HMAC-SHA256(K_ble, preimage)` |
+| `2` | 1 | `u8` | `device_slot` | Slot index (`0..=3`) |
+| `3..7` | 4 | `u32 LE` | `seq` | Echo of `challenge.seq` |
+| `7..15` | 8 | `[u8; 8]` | `fob_nonce` | 64-bit hardware TRNG nonce generated on the fob |
+| `15` | 1 | `u8` | `battery_pct` | Battery level (`0..=100`) |
+| `16` | 1 | `i8` | `rssi_hint_dbm` | Signed two's-complement dBm reading |
+| `17..49` | 32 | `[u8; 32]` | `hmac_sha256` | `HMAC-SHA256(K_ble[slot], preimage)` |
 
-#### Heartbeat HMAC-SHA256 Preimage (46 bytes)
+Heartbeat HMAC-SHA256 Preimage (47 bytes):
+
 ```text
-preimage = ASCII("YATA-BLE-HB-V1")   // 14 bytes: 59 41 54 41 2D 42 4C 45 2D 48 42 2D 56 31
-        || version                   //  1 byte
+preimage = ASCII("YATA-BLE-HB-V2")   // 14 bytes
+        || version                   //  1 byte (0x02)
         || flags                     //  1 byte
+        || device_slot               //  1 byte (0..=3)
         || seq_le                    //  4 bytes (u32 LE)
-        || challenge_nonce           // 16 bytes (from CHALLENGE_WRITE)
-        || fob_nonce                 //  8 bytes (from fob HW RNG)
+        || challenge_nonce           // 16 bytes
+        || fob_nonce                 //  8 bytes
         || battery_pct               //  1 byte
-        || rssi_hint_raw             //  1 byte (i8 bit pattern)
+        || rssi_hint_raw             //  1 byte
 ```
 
----
+### 3.3 Fob -> Central: Signed Panic Packet (`PANIC_NOTIFY`, 55 bytes)
 
-### 3.3 Fob → Central: Signed Panic Packet (`PANIC_NOTIFY`, 54 bytes)
+Triggered when the user holds the physical button (`>= 500 ms`) or double-taps (`< 400 ms`) on the ESP32-C3 SuperMini (`GPIO 9`). Sent independently to every armed connected slot.
 
-Triggered asynchronously when the user presses the physical panic button on the fob (hardware interrupt with 30 ms debounce).
-
-| Byte Offset | Length | Type | Field Name | Description |
+| Offset | Length | Type | Field | Description |
 | :---: | :---: | :---: | :--- | :--- |
-| `0` | 1 | `u8` | `version` | Must be `0x01` |
-| `1` | 1 | `u8` | `opcode` | Must be `0xFF` (`OPCODE_PANIC_LOCK_NOW`) |
-| `2..6` | 4 | `u32 LE` | `seq` | Strictly greater than `last_rx_seq` (typically `active_seq + 1`, incremented per press) |
-| `6..22` | 16 | `[u8; 16]` | `challenge_echo` | Echo of the latest `active_nonce` received from Central |
-| `22..54` | 32 | `[u8; 32]` | `hmac_sha256` | `HMAC-SHA256(K_ble, preimage)` |
+| `0` | 1 | `u8` | `version` | `0x02` |
+| `1` | 1 | `u8` | `opcode` | `0xFF` (`OPCODE_PANIC_LOCK_NOW`) |
+| `2` | 1 | `u8` | `device_slot` | Slot index (`0..=3`) |
+| `3..7` | 4 | `u32 LE` | `seq` | Strictly greater than `last_rx_seq` (`max(tx_event_seq, active_seq) + 1`) |
+| `7..23` | 16 | `[u8; 16]` | `challenge_echo` | Echo of that slot's latest `active_nonce` |
+| `23..55` | 32 | `[u8; 32]` | `hmac_sha256` | `HMAC-SHA256(K_ble[slot], preimage)` |
 
-#### Panic HMAC-SHA256 Preimage (39 bytes)
+Panic HMAC-SHA256 Preimage (40 bytes):
+
 ```text
-preimage = ASCII("YATA-BLE-PANIC-V1") // 17 bytes
-        || version                    //  1 byte (0x01)
+preimage = ASCII("YATA-BLE-PANIC-V2") // 17 bytes
+        || version                    //  1 byte (0x02)
         || opcode                     //  1 byte (0xFF)
+        || device_slot                //  1 byte (0..=3)
         || seq_le                     //  4 bytes (u32 LE)
         || challenge_echo             // 16 bytes
 ```
 
-**Host Action:** Upon passing version, opcode, monotonic `seq`, `challenge_echo`, and constant-time HMAC-SHA256 verification inside `yatavault_core::vault::VaultManager::ble_verify_and_execute_panic`, Rust **immediately invokes `purge()` and drops the active session** before returning to Flutter. No grace countdown occurs.
+Host action: On constant-time MAC verification inside `VaultManager::ble_verify_and_execute_panic`, Rust immediately overwrites `MasterKeyGuard` and all derived subkeys with zeroes and drops the session before returning.
 
----
+### 3.4 Fob -> Central: Signed Grace ACK (`CONTROL_ACK`, 55 bytes)
 
-### 3.4 Fob → Central: Signed Grace Acknowledge Packet (`CONTROL_ACK`, 54 bytes)
+Triggered by a single short tap (`< 500 ms`) on the fob button to cancel an active `GRACE_WARNING` countdown without typing the 6-digit PIN.
 
-Triggered when the user short-taps the acknowledge button on the fob during a `GRACE_WARNING` countdown to cancel the warning without entering the 6-digit PIN.
-
-| Byte Offset | Length | Type | Field Name | Description |
+| Offset | Length | Type | Field | Description |
 | :---: | :---: | :---: | :--- | :--- |
-| `0` | 1 | `u8` | `version` | Must be `0x01` |
-| `1` | 1 | `u8` | `opcode` | Must be `0xA5` (`OPCODE_GRACE_ACK`) |
-| `2..6` | 4 | `u32 LE` | `seq` | Strictly greater than `last_rx_seq` |
-| `6..22` | 16 | `[u8; 16]` | `challenge_echo` | Echo of latest `active_nonce` |
-| `22..54` | 32 | `[u8; 32]` | `hmac_sha256` | `HMAC-SHA256(K_ble, preimage)` |
+| `0` | 1 | `u8` | `version` | `0x02` |
+| `1` | 1 | `u8` | `opcode` | `0xA5` (`OPCODE_GRACE_ACK`) |
+| `2` | 1 | `u8` | `device_slot` | Slot index (`0..=3`) |
+| `3..7` | 4 | `u32 LE` | `seq` | Strictly greater than `last_rx_seq` |
+| `7..23` | 16 | `[u8; 16]` | `challenge_echo` | Echo of that slot's latest `active_nonce` |
+| `23..55` | 32 | `[u8; 32]` | `hmac_sha256` | `HMAC-SHA256(K_ble[slot], preimage)` |
 
-#### Grace ACK HMAC-SHA256 Preimage (37 bytes)
-```text
-preimage = ASCII("YATA-BLE-ACK-V1")  // 15 bytes
-        || version                   //  1 byte (0x01)
-        || opcode                    //  1 byte (0xA5)
-        || seq_le                    //  4 bytes (u32 LE)
-        || challenge_echo            // 16 bytes
-```
-
----
-
-## 4. Out-of-Band Pairing & Key Provisioning
-
-To prevent passive BLE eavesdroppers from ever capturing `K_ble`:
-
-1. YataVault Central generates a 256-bit `K_ble` via `OsRng` during pairing.
-2. `K_ble` is **never transmitted in cleartext over BLE advertising or unencrypted GATT**.
-3. Provisioning methods supported by firmware:
-   - **USB-Serial / SWD Provisioning (Recommended):** Flash or write the 64-hex-character `K_ble` over physical USB-C serial while the fob is held in pairing bootloader mode (GPIO button held on power-on), then lock flash readout (`APPROTECT` on nRF52840 / Flash Encryption + Secure Boot V2 on ESP32-C3).
-   - **Manual Hex Entry / Local QR Scan:** Enter the same 64-hex `K_ble` into YataVault's custom pairing secret field during onboarding.
-4. Once paired, `K_ble` is encrypted inside `vault_index.enc` (AES-256-GCM under the vault's Index Encryption Key) and zeroized from host RAM upon `COLD_LOCKED`.
-
----
-
-## 5. Timing & Dead-Man's Switch Interaction
+Grace ACK HMAC-SHA256 Preimage (38 bytes):
 
 ```text
-   Every 3s (Heartbeat Tick)
-   Central --[CHALLENGE_WRITE (22B)]--> Fob
-   Fob     --[HEARTBEAT_NOTIFY (48B)]--> Central  (verified in Rust via HMAC-SHA256)
-
-   If no valid heartbeat received for `ble_heartbeat_timeout_seconds` (default 15s)
-   OR GATT link drops (Faraday isolation / out-of-range):
-     Central transitions: ACTIVE_UNLOCKED -> GRACE_WARNING (15-30s countdown)
-     Haptic + audio warning active.
-     Recovery: Valid 6-digit Session PIN OR signed GRACE_ACK (0xA5) from fob.
-     Timeout : Deterministic RAM purge -> COLD_LOCKED.
-
-   If signed PANIC_NOTIFY (0xFF) received at ANY time (including during Sleep Mode):
-     Central transitions IMMEDIATELY: ACTIVE_UNLOCKED / GRACE_WARNING -> COLD_LOCKED.
+preimage = ASCII("YATA-BLE-ACK-V2")   // 15 bytes
+        || version                    //  1 byte (0x02)
+        || opcode                     //  1 byte (0xA5)
+        || device_slot                //  1 byte (0..=3)
+        || seq_le                     //  4 bytes (u32 LE)
+        || challenge_echo             // 16 bytes
 ```
 
----
+## 4. Out-of-Band Provisioning
 
-## 6. Reference Firmware Implementation Sketch (C99 — nRF52 / ESP32-C3)
+`K_ble` is never transmitted over BLE. Provision each slot over physical USB-C serial (`115200` baud) on the ESP32-C3 SuperMini:
 
-```c
-#include <stdint.h>
-#include <string.h>
-#include "mbedtls/md.h" // Available in both Zephyr (nRF Connect SDK) and ESP-IDF
-
-#define YATA_PROTO_VER      0x01
-#define YATA_OP_PANIC       0xFF
-#define YATA_OP_GRACE_ACK   0xA5
-#define YATA_FLAG_PROX_OK   0x01
-
-static const uint8_t DOMAIN_HB[14]    = "YATA-BLE-HB-V1";
-static const uint8_t DOMAIN_PANIC[17] = "YATA-BLE-PANIC-V1";
-static const uint8_t DOMAIN_ACK[15]   = "YATA-BLE-ACK-V1";
-
-typedef struct {
-    uint8_t  k_ble[32];           // Provisioned 256-bit secret (readout-protected)
-    uint32_t active_seq;          // Latest challenge sequence
-    uint32_t tx_event_seq;        // Monotonic counter for async button events
-    uint8_t  active_nonce[16];    // Latest 128-bit challenge from Central
-    uint8_t  armed;
-} yata_fob_ctx_t;
-
-static void write_u32_le(uint8_t *dst, uint32_t v) {
-    dst[0] = (uint8_t)(v & 0xFF);
-    dst[1] = (uint8_t)((v >> 8) & 0xFF);
-    dst[2] = (uint8_t)((v >> 16) & 0xFF);
-    dst[3] = (uint8_t)((v >> 24) & 0xFF);
-}
-
-int yata_fob_build_heartbeat(
-    const yata_fob_ctx_t *ctx,
-    const uint8_t fob_nonce[8],
-    uint8_t battery_pct,
-    int8_t rssi_dbm,
-    uint8_t out_pkt[48]
-) {
-    uint8_t preimage[46];
-    uint8_t mac[32];
-
-    memcpy(preimage, DOMAIN_HB, 14);
-    preimage[14] = YATA_PROTO_VER;
-    preimage[15] = YATA_FLAG_PROX_OK;
-    write_u32_le(&preimage[16], ctx->active_seq);
-    memcpy(&preimage[20], ctx->active_nonce, 16);
-    memcpy(&preimage[36], fob_nonce, 8);
-    preimage[44] = battery_pct;
-    preimage[45] = (uint8_t)rssi_dbm;
-
-    mbedtls_md_hmac(
-        mbedtls_md_info_from_type(MBEDTLS_MD_SHA256),
-        ctx->k_ble, 32,
-        preimage, sizeof(preimage),
-        mac
-    );
-
-    out_pkt[0] = YATA_PROTO_VER;
-    out_pkt[1] = YATA_FLAG_PROX_OK;
-    write_u32_le(&out_pkt[2], ctx->active_seq);
-    memcpy(&out_pkt[6], fob_nonce, 8);
-    out_pkt[14] = battery_pct;
-    out_pkt[15] = (uint8_t)rssi_dbm;
-    memcpy(&out_pkt[16], mac, 32);
-    return 0;
-}
-
-int yata_fob_build_panic(yata_fob_ctx_t *ctx, uint8_t out_pkt[54]) {
-    if (!ctx->armed) return -1;
-    uint32_t seq = (ctx->tx_event_seq > ctx->active_seq)
-        ? ctx->tx_event_seq + 1
-        : ctx->active_seq + 1;
-    ctx->tx_event_seq = seq;
-
-    uint8_t preimage[39];
-    uint8_t mac[32];
-    memcpy(preimage, DOMAIN_PANIC, 17);
-    preimage[17] = YATA_PROTO_VER;
-    preimage[18] = YATA_OP_PANIC;
-    write_u32_le(&preimage[19], seq);
-    memcpy(&preimage[23], ctx->active_nonce, 16);
-
-    mbedtls_md_hmac(
-        mbedtls_md_info_from_type(MBEDTLS_MD_SHA256),
-        ctx->k_ble, 32,
-        preimage, sizeof(preimage),
-        mac
-    );
-
-    out_pkt[0] = YATA_PROTO_VER;
-    out_pkt[1] = YATA_OP_PANIC;
-    write_u32_le(&out_pkt[2], seq);
-    memcpy(&out_pkt[6], ctx->active_nonce, 16);
-    memcpy(&out_pkt[22], mac, 32);
-    return 0;
-}
+```text
+SET <slot 0..3> <64-hex-secret>
+LIST
+CLEAR <slot 0..3>
 ```
 
----
+On production hardware, enable ESP32-C3 Flash Encryption + Secure Boot V2 (or nRF52 `APPROTECT`) after provisioning so physical flash readout cannot extract `K_ble`.
 
-## 7. Built-In BLE Token Simulator Parity
+## 5. Timing & State Interaction
 
-YataVault's **BLE Token Simulator Mode** calls the exact Rust functions `ble_simulator_respond_heartbeat`, `ble_simulator_sign_panic`, and `ble_simulator_sign_grace_ack`, which execute the identical HMAC-SHA256 preimage, monotonic sequence counter, and constant-time verification paths defined above. This guarantees 1:1 cryptographic parity between Simulator testing and production nRF52 / ESP32-C3 hardware.
+```text
+Every 3s (per connected device slot):
+  Central --[CHALLENGE_WRITE (23B, slot=s)]--> Fob
+  Fob     --[HEARTBEAT_NOTIFY (49B, slot=s)]-> Central  (HMAC verified in Rust)
+
+Heartbeat timeout (default 15s) or GATT disconnect:
+  ACTIVE_UNLOCKED -> GRACE_WARNING (15-30s countdown + haptic/audio)
+  Valid 6-digit PIN OR signed GRACE_ACK (0xA5) -> ACTIVE_UNLOCKED
+  Countdown hits 0s -> RAM zeroized -> COLD_LOCKED
+
+Signed PANIC_NOTIFY (0xFF) received (even during Authorized Sleep Mode):
+  ACTIVE_UNLOCKED / GRACE_WARNING -> Immediate RAM zeroization -> COLD_LOCKED
+```
+
+## 6. Reference Implementation
+
+The complete, flashable ESP32-C3 SuperMini firmware implementing all v2 packets, 4-slot NVS key storage, multi-connection NimBLE peripheral routing, hardware TRNG nonces, and `GPIO 9` button handling is located in [firmware/esp32_c3_fob/src/main.cpp](firmware/esp32_c3_fob/src/main.cpp). YataVault's built-in Simulator Mode calls the exact same Rust `ble_auth.rs` signing and verification code for 1:1 protocol parity.

@@ -2,7 +2,7 @@
 name = "yatavault_core"
 version = "1.0.0"
 edition = "2021"
-license = "AGPL-3.0-only"
+license = "GPL-3.0-only"
 description = "Air-gapped cryptographic vault engine, volatile memory zeroization, and BLE HMAC-SHA256 authentication core for YataVault"
 
 [lib]

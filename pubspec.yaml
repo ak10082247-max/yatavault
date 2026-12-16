@@ -1,3 +1,4 @@
+# License: GNU GPL-3.0-only (see LICENSE)
 name: yatavault
 description: Air-gapped cross-platform encrypted vault with Rust cryptographic core, volatile RAM zeroization, and BLE proximity & panic lock.
 publish_to: "none"

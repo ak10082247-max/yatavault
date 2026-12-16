@@ -1,198 +1,102 @@
 # YataVault
 
-> **Air-Gapped Cross-Platform Encrypted Vault with BLE Proximity Tether & Cryptographic Panic Lock**  
-> Built with **Flutter** (iOS, Android, macOS, Windows) + **Rust** (`flutter_rust_bridge`) · **GNU AGPL-3.0**
+YataVault is an offline, cross-platform encrypted vault (iOS, Android, macOS, Windows) paired with a physical Bluetooth Low Energy (BLE) proximity and panic keyfob. If your phone is snatched out of your hand or you walk away from your desk, the fob drops proximity or fires a signed panic packet that wipes the encryption key from volatile RAM in milliseconds.
 
-YataVault is a zero-telemetry, strictly air-gapped personal vault for high-sensitivity notes, photos, videos, and documents. Every cryptographic primitive, key derivation step, BLE HMAC-SHA256 verification, and volatile RAM zeroization executes inside an audited Rust core (`yatavault_core`), while the Flutter UI provides a dark-mode-first tactical interface, hardware BLE integration (`flutter_blue_plus`), and a built-in cryptographic BLE Token Simulator.
+Every cryptographic operation and secret buffer lives in Rust (`yatavault_core`), exposed to the Flutter UI over `flutter_rust_bridge`. The app requests zero network permissions on any platform and ships with ready-to-flash firmware for a ~GBP 4 ESP32-C3 SuperMini board with no soldering required.
 
----
+| Unlocked Vault (Active RAM Key & BLE Tether) | Grace Warning / Cold Lock (RAM Purge Guard) |
+| :---: | :---: |
+| ![YataVault Unlocked](docs/screenshot_unlocked.png) | ![YataVault Locked](docs/screenshot_locked.png) |
 
-## Security Highlights & Threat Model
+## Why YataVault
 
-### 1. Strict Air-Gap & Zero Telemetry
-YataVault is architected to be **provably incapable of opening network sockets**:
+Standard password managers and gallery vaults stay unlocked in memory if someone snatches an unlocked phone or accesses an unattended laptop. YataVault binds your active RAM key to two independent physical checks:
 
-| Platform | Air-Gap Enforcement |
-| :--- | :--- |
-| **Android** | `android.permission.INTERNET`, `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`, `CHANGE_NETWORK_STATE`, and `CHANGE_WIFI_STATE` are absent from all manifests (`main`, `debug`, `profile`) and explicitly stripped from merged dependency manifests via `tools:node="remove"`. `allowBackup="false"`, `usesCleartextTraffic="false"`, and `WindowManager.LayoutParams.FLAG_SECURE` prevent cloud backups and OS app-switcher screenshots. |
-| **iOS** | `ios/Runner/Runner.entitlements` enables App Sandbox and sets both `com.apple.security.network.client` and `com.apple.security.network.server` to `false`. `Info.plist` disables `UIFileSharingEnabled` and `LSSupportsOpeningDocumentsInPlace`. |
-| **macOS** | Both `macos/Runner/DebugProfile.entitlements` and `macos/Runner/Release.entitlements` enforce `com.apple.security.app-sandbox = true` and explicitly set `com.apple.security.network.client = false` and `com.apple.security.network.server = false`. |
-| **Windows** | Zero HTTP, socket, WinSock, or web-client libraries in `pubspec.yaml`, `rust/Cargo.toml`, or `windows/runner/CMakeLists.txt`. |
-| **Dependencies** | Zero analytics, telemetry, crash-reporting, or cloud SDKs across Dart and Rust. Verified by `scripts/verify_airgap.sh` / `scripts/verify_airgap.ps1` and Dart unit tests. |
+1. **Physical BLE Tether & Panic Button:** An ESP32-C3 or nRF52 keyfob exchanges HMAC-SHA256 challenge-response heartbeats every 3 seconds. Walking out of range or placing the device in a Faraday bag drops the heartbeat and starts a 15-30 second countdown before zeroing RAM. Pressing the fob panic trigger immediately purges RAM without waiting for the countdown. One keyfob supports up to 4 independent device slots (e.g., phone on slot 0, laptop on slot 1) with separate per-device secrets so walking away locks both machines at once.
+2. **Dead-Man's Check-In Timer:** While unlocked, the app requires a 6-digit Session PIN at a configurable interval (default 60 minutes). Three wrong PINs or a missed countdown purge RAM into `COLD_LOCKED`, requiring the full 12- or 24-word BIP-39 phrase to re-derive the Master Key. An optional Authorized Sleep Mode pauses the hourly PIN prompt during sleep hours while keeping BLE proximity and panic triggers armed.
 
-### 2. Cryptographic Architecture (`yatavault_core`)
+## Security Architecture
 
-```text
-  12- or 24-word BIP-39 Seed Phrase (OS CSPRNG, never stored on disk)
-                          │
-                          ▼
-              BIP-39 512-bit Seed (Zeroizing<[u8; 64]>)
-                          │  + 256-bit random vault salt (vault_header.json)
-                          ▼
-         Argon2id (v0x13, m=64 MiB, t=3, p=4)
-                          │
-                          ▼
-      256-bit Master Key MK in Volatile RAM (Zeroizing<[u8; 32]>)
-          ├── HMAC-SHA256(MK, "YataVault-v1-IndexEncryptionKey")  ──► AES-256-GCM ──► vault_index.enc
-          ├── HMAC-SHA256(MK, "YataVault-v1-FileEncryptionKey")   ──► AES-256-GCM ──► blobs/<uuid>.enc
-          ├── HMAC-SHA256(MK, "YataVault-v1-ArchiveExportKey")    ──► AES-256-GCM ──► *.aegis USB-C backups
-          └── HMAC-SHA256(MK, "YataVault-v1-KeyFingerprint")      ──► SHA-256[:8] ──► Display-only fingerprint
-```
+- **Air-Gap Enforcement:** Android `main`, `debug`, and `profile` manifests explicitly strip `INTERNET`, `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`, `CHANGE_NETWORK_STATE`, and `CHANGE_WIFI_STATE` using `tools:node="remove"`. `MainActivity.kt` sets `FLAG_SECURE` to block screenshots and app-switcher thumbnails. iOS and macOS entitlements enable App Sandbox and set `com.apple.security.network.client` and `com.apple.security.network.server` to `false`. Windows links zero socket or HTTP libraries. Zero analytics or cloud SDKs exist in `pubspec.yaml` or `rust/Cargo.toml`.
+- **Key Derivation & Storage:** 12- or 24-word BIP-39 phrases (`OsRng`) feed Argon2id (`64 MiB`, `t=3`, `p=4`) with a random 256-bit vault salt stored in `vault_header.json`. Domain-separated HMAC-SHA256 subkeys encrypt `vault_index.enc` (original filenames, MIME types, tags, PIN salt/verifier, BLE pairing slots, policy) and individual files under `blobs/<uuid>.enc` using AES-256-GCM with fresh 96-bit nonces and vault/item AAD.
+- **Volatile Memory Hygiene:** Rust wraps master keys, subkeys, FFI secret inputs, and decrypted file buffers in `Zeroizing<T>` / `ZeroizeOnDrop`. On the Dart side, `VolatileMemoryRegistry` tracks every decrypted `Uint8List` handed to in-memory viewers and zero-fills all buffers plus clears Flutter's decoded `imageCache` on viewer disposal, app backgrounding, grace warning, or cold lock.
+- **Crash-Safe Atomic Writes:** Every index and blob write writes to `<filename>.yatatmp`, calls `sync_all()` (`fsync` / `FlushFileBuffers`) before renaming, and commits index updates before wiping deleted blobs so sudden battery loss at 0% cannot corrupt the vault manifest.
+- **Offline Backups:** Export and restore authenticated `.aegis` archives directly over local USB-C storage using your BIP-39 recovery phrase.
 
-- **Deterministic Key Derivation:** Standard 12-word (128-bit) or 24-word (256-bit) BIP-39 English mnemonics (`bip39`) feed Argon2id (`argon2`, `64 MiB`, `t=3`, `p=4`) with a vault-unique 256-bit random salt.
-- **Authenticated Encryption (AES-256-GCM):** Every file blob and index save uses a fresh 96-bit OS-CSPRNG nonce (`rand::rngs::OsRng`) and strict Associated Authenticated Data (AAD) binding the vault UUID and blob UUID to defeat ciphertext swapping and tampering.
-- **Metadata Privacy:** Filenames, MIME types, sizes, tags, timestamps, PIN Argon2id verifiers, and paired BLE shared secrets live solely inside `vault_index.enc`. On-disk blobs are stored as opaque random UUIDs (`blobs/<uuid>.enc`).
-- **Volatile RAM Zeroization:** `MasterKeyGuard`, subkeys, decrypted plaintexts, `VaultIndex`, and `BleAuthSession` use `Zeroizing<T>` / `#[derive(Zeroize, ZeroizeOnDrop)]`. Transitioning to `COLD_LOCKED` overwrites every key byte with `0x00` deterministically.
-- **Zero-Disk-Cache Viewing:** Decrypted photos, notes, and documents are decrypted straight into volatile memory (`Image.memory(...)` / in-memory buffer) and zero-filled (`Uint8List.fillRange(0, len, 0)`) when the viewer closes.
+For a function-by-function explanation of every cryptographic decision and audit fix, see [docs/ARCHITECTURE_WALKTHROUGH.md](docs/ARCHITECTURE_WALKTHROUGH.md).
 
-### 3. Dual-Trigger Dead-Man's Switch State Machine
+## Hardware Fob & Built-In Simulator
 
-```text
-                     ┌──────────────────────────────────────┐
-                     │             COLD_LOCKED              │
-                     │        (No MK in Volatile RAM)       │
-                     └──────────────────┬───────────────────┘
-                                        │ Full 12/24-word BIP-39 phrase
-                                        │ (+ optional BLE check)
-                                        ▼
-                     ┌──────────────────────────────────────┐
-         ┌──────────►│           ACTIVE_UNLOCKED            │◄──────────┐
-         │           │      (MK in Rust Zeroizing RAM)      │           │
-         │           └────────┬────────────────────┬────────┘           │
-         │                    │                    │                    │
- Valid 6-digit PIN            │                    │ BLE Panic Button   │
- OR signed BLE                │ BLE heartbeat drop │ (signed LOCK_NOW)  │
- GRACE_ACK (0xA5)             │ OR hourly PIN      │ OR Manual Panic    │
-                              │ timer expiry       │ OR App Background  │
-                              ▼                    │ Timeout / 3x Bad   │
-                     ┌──────────────────────┐      │ PIN                │
-                     │    GRACE_WARNING     │      │                    │
-                     │  (15–30s countdown + │──────┴───────────────────►┤
-                     │   haptic & audio)    │   Countdown expires (0s)  │
-                     └──────────────────────┘                           │
-                                                                        ▼
-                                                                [RAM PURGED]
-                                                                COLD_LOCKED
-```
+You can test the full HMAC-SHA256 proximity heartbeat, Faraday drop, grace acknowledgment, spoof/replay rejection, and instant panic lock immediately using the built-in **BLE Token Simulator Mode** inside the app.
 
-- **Authorized Sleep Mode:** Pauses only the hourly Session PIN check-in prompt during the user-configured sleep window (including midnight-spanning windows such as `23:00–07:00`). **BLE proximity loss and BLE panic button triggers remain fully armed at all times.**
-
-### 4. BLE Hardware Fob & Built-In Simulator Mode
-- Uses `flutter_blue_plus` for cross-platform GATT central operations.
-- Full byte-level GATT service/characteristic UUIDs, HMAC-SHA256 challenge-response packets, anti-replay sequence counters, and nRF52 / ESP32-C3 firmware C reference code are specified in [`SPEC_BLE_PROTOCOL.md`](SPEC_BLE_PROTOCOL.md).
-- **BLE Token Simulator Mode** is built directly into the app and invokes the exact same Rust `ble_auth` HMAC-SHA256 signing & verification code, allowing immediate testing of proximity heartbeats, Faraday isolation drops, instant panic locks, grace acknowledgments, and replay/spoofing rejection before custom hardware is manufactured.
-
-### 5. Threat Model Summary
-
-| Threat | Mitigation |
-| :--- | :--- |
-| **Device seizure while unlocked** | BLE proximity drop / Faraday isolation enters `GRACE_WARNING` (15–30s) then purges RAM to `COLD_LOCKED`; physical BLE Panic Button (`LOCK_NOW`) purges RAM instantaneously. |
-| **Coerced / unattended unlocked session** | Hourly 6-digit Session PIN dead-man's switch (3 failed PINs immediately purge RAM). |
-| **Forensic disk extraction / backup dump** | Only ciphertext (`vault_index.enc`, `blobs/<uuid>.enc`) and non-secret KDF salts exist on disk. Seed phrase, MK, and plaintext files never touch persistent storage or OS cloud backups. |
-| **Silent exfiltration / telemetry** | Zero network permissions on Android/iOS/macOS, zero HTTP/socket libraries in Dart & Rust. |
-| **BLE replay or spoofing attack** | 128-bit host challenge nonces + strictly monotonic `u32` sequence counters + constant-time HMAC-SHA256 (`K_ble`). |
-| **Offline backup corruption or loss** | Portable `.aegis` encrypted archives authenticated via outer AES-256-GCM envelope derived from `MK` + random archive salt for air-gapped USB-C drive storage. |
-| **Out-of-scope threats** | Compromised OS kernel/hypervisor, hardware JTAG/cold-boot RAM extraction while actively unlocked, shoulder surfing during BIP-39 entry. |
-
----
+When you are ready for physical hardware, flash the included PlatformIO firmware onto an ESP32-C3 SuperMini (~GBP 4, USB-C, zero soldering) following [firmware/esp32_c3_fob/README.md](firmware/esp32_c3_fob/README.md). The full byte-level GATT protocol is documented in [SPEC_BLE_PROTOCOL.md](SPEC_BLE_PROTOCOL.md).
 
 ## Repository Layout
 
-```text
-yatavault/
-├── rust/                          # Audited Rust cryptographic engine & FRB FFI boundary
-│   ├── Cargo.toml
-│   └── src/
-│       ├── lib.rs
-│       ├── crypto.rs              # BIP-39, Argon2id, AES-256-GCM, Zeroizing<MasterKey>
-│       ├── ble_auth.rs            # HMAC-SHA256 BLE challenge-response, anti-replay, panic auth
-│       ├── vault.rs               # Encrypted index, UUID blob store, .aegis backup engine
-│       ├── api/vault_api.rs       # flutter_rust_bridge FFI surface
-│       └── frb_generated.rs       # Auto-generated FRB Rust glue
-├── lib/                           # Flutter cross-platform application (MVVM + Riverpod)
-│   ├── main.dart
-│   ├── core/theme/                # Dark-mode tactical theme
-│   ├── domain/models/             # Immutable state machine, policy, BLE & vault item models
-│   ├── data/services/             # FRB bridge service, BLE hardware+simulator service, dead-man's switch controller
-│   ├── src/rust/                  # Auto-generated FRB Dart bindings
-│   └── ui/                        # Onboarding, Cold Lock, Grace Overlay, Vault Browser, Note Editor, Camera, Viewer, Settings
-├── android/                       # Air-gapped AndroidManifest (tools:node="remove" on INTERNET) + FLAG_SECURE
-├── ios/                           # Air-gapped Info.plist + Runner.entitlements (network client/server = false)
-├── macos/                         # Air-gapped App Sandbox entitlements (network client/server = false)
-├── windows/                       # Zero network dependencies desktop runner
-├── test/                          # Flutter unit, state-machine, air-gap audit, and widget tests
-├── scripts/                       # Automated air-gap policy verification scripts
-├── flutter_rust_bridge.yaml       # FRB codegen configuration
-├── SPEC_BLE_PROTOCOL.md           # Byte-level BLE hardware fob firmware specification
-├── LICENSE                        # GNU AGPL-3.0
-└── README.md
-```
+- `rust/` - Cryptographic core (`crypto.rs`, `ble_auth.rs`, `vault.rs`, `api/vault_api.rs`, `frb_generated.rs`)
+- `lib/` - Flutter application (Riverpod state machine, `VolatileMemoryRegistry`, `flutter_blue_plus` + Simulator, dark UI)
+- `firmware/esp32_c3_fob/` - Flashable PlatformIO/Arduino firmware for ESP32-C3 SuperMini
+- `android/`, `ios/`, `macos/`, `windows/` - Air-gap hardened platform manifests and entitlements
+- `test/` - Air-gap audit, dead-man's switch state machine, end-to-end widget, and live Rust FFI integration tests
+- `scripts/` - Automated air-gap verification scripts (`verify_airgap.sh`, `verify_airgap.ps1`)
+- `docs/` - Screenshots and [ARCHITECTURE_WALKTHROUGH.md](docs/ARCHITECTURE_WALKTHROUGH.md)
 
----
+## Building & Testing
 
-## Build & Verification Instructions
+Prerequisites: Rust stable (`>= 1.80`), Flutter SDK (`>= 3.24`), and `flutter_rust_bridge_codegen` (`2.13.0` if regenerating FFI bindings).
 
-### Prerequisites
-- **Rust** (stable toolchain, `>= 1.80`) + Cargo
-- **Flutter SDK** (`>= 3.24`) + Dart SDK
-- **`flutter_rust_bridge_codegen`** (`2.13.0`, matching `rust/Cargo.toml` and `pubspec.yaml`)
-- Platform build toolchains as needed: Android NDK + `cargo-ndk` (Android), Xcode (iOS/macOS), Visual Studio C++ / LLVM (Windows)
-
-### 1. Run Rust Unit Tests (Crypto, BIP-39, Zeroization, BLE Auth, Vault & `.aegis`)
 ```bash
+# 1. Run Rust unit tests, formatting check, and Clippy
 cd rust
+cargo fmt --all -- --check
+cargo clippy --all-targets -- -D warnings
 cargo test -- --nocapture
+cargo build --release
+cd ..
+
+# 2. Run Flutter analyzer, unit/widget/FFI tests, and air-gap verification
+flutter pub get
+dart analyze --fatal-warnings
+flutter test
+./scripts/verify_airgap.sh    # Linux / macOS
+./scripts/verify_airgap.ps1   # Windows
 ```
 
-### 2. Regenerate `flutter_rust_bridge` Bindings (after editing `rust/src/api/`)
+### Regenerating FFI Bindings (After Editing `rust/src/api/`)
+
 ```bash
 flutter_rust_bridge_codegen generate
 ```
 
-### 3. Build Native Rust Shared Library
+### Platform Release Builds
+
 ```bash
-# Desktop (Windows / macOS / Linux)
-cd rust && cargo build --release
+# Android native libraries (requires cargo-ndk + Android NDK)
+cd rust && cargo ndk -t arm64-v8a -t armeabi-v7a -o ../android/app/src/main/jniLibs build --release && cd ..
+flutter build apk --release
 
-# Android (requires cargo-ndk & Android NDK)
-cargo ndk -t arm64-v8a -t armeabi-v7a -o ../android/app/src/main/jniLibs build --release
+# iOS / macOS (on macOS with Xcode)
+cd rust && cargo build --release --target aarch64-apple-ios && cd ..
+flutter build ios --release
+flutter build macos --release
 
-# iOS (on macOS with Xcode)
-cargo build --release --target aarch64-apple-ios
+# Windows
+flutter build windows --release
 ```
 
-### 4. Run Flutter Analyzer, Widget Tests & Air-Gap Audit
-```bash
-flutter pub get
-dart analyze --fatal-warnings
-flutter test
-# Optional shell air-gap check:
-./scripts/verify_airgap.sh       # macOS / Linux
-./scripts/verify_airgap.ps1      # Windows
-```
+### Reproducible Build Verification
 
-### 5. Build Platform Release Artifacts (Air-Gapped Offline Builds)
-```bash
-flutter build apk --release        # Android
-flutter build ios --release        # iOS (macOS host)
-flutter build macos --release      # macOS (macOS host)
-flutter build windows --release    # Windows (Windows host)
-```
+1. Pin exact toolchain versions and keep `rust/Cargo.lock` and `pubspec.lock` under version control.
+2. Build offline with `cargo vendor` (`--offline`) and pre-populated `PUB_CACHE` (`flutter pub get --offline`), setting `SOURCE_DATE_EPOCH` and `--remap-path-prefix`.
+3. Inspect final artifacts before trusting them:
+   - Android: `aapt dump permissions build/app/outputs/flutter-apk/app-release.apk` must not list `INTERNET` or `ACCESS_NETWORK_STATE`.
+   - macOS/iOS: `codesign -d --entitlements :- build/macos/Build/Products/Release/yatavault.app` must show `com.apple.security.app-sandbox = true` and no `com.apple.security.network.*` grants.
 
----
+## Threat Model Summary
 
-## Reproducible Build Notes
-
-To verify that released binaries match audited source code:
-1. Pin exact toolchains (`rustc --version`, `flutter --version`, commit hash) and commit `rust/Cargo.lock` + `pubspec.lock`.
-2. Build in an offline/air-gapped container using vendored dependencies (`cargo vendor` + `--offline` and pre-populated `PUB_CACHE` with `flutter pub get --offline`).
-3. Set `SOURCE_DATE_EPOCH` and pass `--remap-path-prefix` in `RUSTFLAGS` to eliminate host filesystem paths from `libyatavault_core`.
-4. Verify stripped network permissions on compiled artifacts:
-   - **Android APK:** `aapt dump permissions build/app/outputs/flutter-apk/app-release.apk` MUST NOT list `android.permission.INTERNET` or `ACCESS_NETWORK_STATE`.
-   - **macOS/iOS Binary:** `codesign -d --entitlements :- build/macos/Build/Products/Release/yatavault.app` MUST confirm `com.apple.security.app-sandbox = true` and zero `com.apple.security.network.*` true grants.
-
----
+- **Defended:** Unlocked phone snatch (BLE panic / proximity drop -> RAM zeroization), unattended laptop (hourly PIN + multi-device walk-away lock), offline forensic disk dump (ciphertext-only UUID blobs + encrypted index), silent exfiltration (stripped OS network permissions), BLE spoofing/replay/sequence-spam DoS (per-slot HMAC-SHA256 verified before counter updates), sudden battery pull (fsync + atomic rename).
+- **Out of Scope:** Compromised OS kernel or hypervisor, physical cold-boot / JTAG RAM extraction while unlocked, shoulder surfing during BIP-39 entry.
 
 ## License
 
-YataVault is licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)**. See [`LICENSE`](LICENSE) for the full text.
+YataVault is licensed under the **GNU General Public License v3.0 (GPL-3.0)**. See [LICENSE](LICENSE).
