@@ -236,7 +236,7 @@ class BleProximityService {
     try {
       final packet = bridge.bleSimulatorSignPanic();
       onAuditEvent(
-        'SIMULATOR: Fob PANIC pressed (54B signed LOCK_NOW, HMAC-SHA256)',
+        'SIMULATOR: Fob PANIC pressed (55B v2 signed LOCK_NOW, HMAC-SHA256)',
       );
       _handleIncomingPanic(packet);
     } catch (e) {
@@ -248,7 +248,7 @@ class BleProximityService {
   void triggerSimulatedGraceAck() {
     try {
       final packet = bridge.bleSimulatorSignGraceAck();
-      onAuditEvent('SIMULATOR: Fob GRACE_ACK tapped (54B signed 0xA5)');
+      onAuditEvent('SIMULATOR: Fob GRACE_ACK tapped (55B v2 signed 0xA5)');
       _handleIncomingGraceAck(packet);
     } catch (e) {
       onAuditEvent('SIMULATOR: GRACE_ACK failed: $e');

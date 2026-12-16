@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  group('Air-Gap, Zero-Telemetry & AGPL-3.0 Compliance Audit', () {
+  group('Air-Gap, Zero-Telemetry & GPL-3.0 Compliance Audit', () {
     test('Android manifests strip INTERNET and ACCESS_NETWORK_STATE', () {
       final mainManifest =
           File('android/app/src/main/AndroidManifest.xml').readAsStringSync();
@@ -116,15 +116,47 @@ void main() {
       }
     });
 
-    test('AGPL-3.0 LICENSE and SPEC_BLE_PROTOCOL.md exist and are valid', () {
+    test('GPL-3.0 LICENSE, SPEC_BLE_PROTOCOL.md, and clean ASCII docs are valid', () {
       final license = File('LICENSE').readAsStringSync();
-      expect(license, contains('GNU AFFERO GENERAL PUBLIC LICENSE'));
-      expect(license, contains('Version 3, 19 November 2007'));
+      expect(license, contains('GNU GENERAL PUBLIC LICENSE'));
+      expect(license, contains('Version 3, 29 June 2007'));
+      expect(license, isNot(contains('AFFERO')));
+
+      final cargoToml = File('rust/Cargo.toml').readAsStringSync();
+      expect(cargoToml, contains('license = "GPL-3.0-only"'));
 
       final spec = File('SPEC_BLE_PROTOCOL.md').readAsStringSync();
       expect(spec, contains('7a8f0001-4b6c-4e1a-9d2b-596174615631'));
       expect(spec, contains('HMAC-SHA256'));
       expect(spec, contains('LOCK_NOW'));
+      expect(spec, contains('device_slot'));
+
+      // Verify human-clean ASCII prose (no Unicode box-drawing or arrow tells)
+      final unicodeTells = RegExp(r'[┌┐└┘│─├┤┬┴►▼▲◄→⇒•]');
+      for (final doc in <String>[
+        'README.md',
+        'SPEC_BLE_PROTOCOL.md',
+        'SECURITY.md',
+        'docs/ARCHITECTURE_WALKTHROUGH.md',
+        'firmware/esp32_c3_fob/README.md',
+      ]) {
+        final content = File(doc).readAsStringSync();
+        expect(
+          unicodeTells.hasMatch(content),
+          isFalse,
+          reason: '$doc must use plain ASCII diagrams/arrows instead of Unicode box-drawing characters',
+        );
+      }
+
+      // Verify screenshots and ESP32-C3 SuperMini firmware deliverables exist
+      expect(File('docs/screenshot_unlocked.png').existsSync(), isTrue);
+      expect(File('docs/screenshot_locked.png').existsSync(), isTrue);
+      expect(File('firmware/esp32_c3_fob/platformio.ini').existsSync(), isTrue);
+      final espMain = File('firmware/esp32_c3_fob/src/main.cpp').readAsStringSync();
+      expect(espMain, contains('7a8f0001-4b6c-4e1a-9d2b-596174615631'));
+      expect(espMain, contains('YATA-BLE-HB-V2'));
+      expect(espMain, contains('YATA-BLE-PANIC-V2'));
+      expect(espMain, contains('YATA-BLE-ACK-V2'));
     });
   });
 }

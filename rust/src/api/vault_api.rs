@@ -1,12 +1,21 @@
 //! `flutter_rust_bridge` FFI Surface for YataVault
 //!
-//! Exposes a strictly typed, memory-safe API to Flutter. Secret key material
-//! (`MasterKeyGuard`, subkeys, and BLE pairing secrets) NEVER crosses the FFI
-//! boundary (except the one-time generated BIP-39 phrase during creation and
-//! the one-time BLE provisioning secret during fob pairing).
+//! Exposes a strictly typed, memory-safe API to Flutter.
+//!
+//! Cross-FFI memory hygiene guarantees:
+//! - Secret key material (`MasterKeyGuard`, subkeys, and active `BleAuthSession` keys)
+//!   NEVER crosses the FFI boundary.
+//! - Every inbound sensitive parameter (`mnemonic`, `session_pin`, `pin`, `new_pin`,
+//!   `custom_secret_hex`, `plaintext_bytes`) is wrapped in [`Zeroizing`] immediately upon
+//!   crossing the FFI boundary so the Rust heap allocation is overwritten with zeroes
+//!   before the function returns.
+//! - Outbound decrypted buffers (`read_vault_item_in_memory`) move their `Vec<u8>`
+//!   backing allocation directly without creating extra unzeroized Rust heap clones.
 
 use std::path::Path;
 use std::sync::OnceLock;
+
+use zeroize::Zeroizing;
 
 use crate::ble_auth::{
     GATT_CHAR_CHALLENGE_UUID, GATT_CHAR_CONTROL_UUID, GATT_CHAR_HEARTBEAT_UUID,
@@ -37,6 +46,7 @@ pub struct VaultStatusDto {
     pub item_count: u32,
     pub ble_paired: bool,
     pub ble_simulator_mode: bool,
+    pub ble_device_slot: u8,
     pub ble_device_name: Option<String>,
     pub failed_pin_attempts: u8,
 }
@@ -50,6 +60,7 @@ impl From<VaultRuntimeStatus> for VaultStatusDto {
             item_count: s.item_count,
             ble_paired: s.ble_paired,
             ble_simulator_mode: s.ble_simulator_mode,
+            ble_device_slot: s.ble_device_slot,
             ble_device_name: s.ble_device_name,
             failed_pin_attempts: s.failed_pin_attempts,
         }
@@ -145,6 +156,7 @@ impl From<VaultPolicyDto> for VaultSecurityPolicy {
 /// Verified BLE heartbeat DTO.
 #[derive(Debug, Clone)]
 pub struct BleHeartbeatDto {
+    pub device_slot: u8,
     pub seq: u32,
     pub flags: u8,
     pub battery_pct: u8,
@@ -175,12 +187,13 @@ pub fn ble_gatt_spec() -> BleGattSpecDto {
 #[flutter_rust_bridge::frb(sync)]
 pub fn generate_bip39_mnemonic(word_count: u8) -> Result<String, String> {
     crypto::generate_mnemonic(word_count)
-        .map(|z| (*z).clone())
+        .map(|mut z| std::mem::take(&mut *z))
         .map_err(|e| e.to_string())
 }
 
 #[flutter_rust_bridge::frb(sync)]
 pub fn validate_bip39_mnemonic(phrase: String) -> bool {
+    let phrase = Zeroizing::new(phrase);
     crypto::validate_mnemonic(&phrase)
 }
 
@@ -200,6 +213,8 @@ pub fn create_vault(
     session_pin: String,
     policy: VaultPolicyDto,
 ) -> Result<VaultStatusDto, String> {
+    let mnemonic = Zeroizing::new(mnemonic);
+    let session_pin = Zeroizing::new(session_pin);
     manager()
         .create_vault(
             Path::new(&vault_dir),
@@ -214,6 +229,7 @@ pub fn create_vault(
 }
 
 pub fn unlock_vault(vault_dir: String, mnemonic: String) -> Result<VaultStatusDto, String> {
+    let mnemonic = Zeroizing::new(mnemonic);
     manager()
         .unlock_vault(Path::new(&vault_dir), &mnemonic)
         .map(Into::into)
@@ -226,12 +242,14 @@ pub fn lock_vault() -> Result<(), String> {
 }
 
 pub fn verify_session_pin(pin: String) -> Result<bool, String> {
+    let pin = Zeroizing::new(pin);
     manager()
         .verify_session_pin(&pin)
         .map_err(|e| e.to_string())
 }
 
 pub fn update_session_pin(new_pin: String) -> Result<(), String> {
+    let new_pin = Zeroizing::new(new_pin);
     manager()
         .update_session_pin(&new_pin)
         .map_err(|e| e.to_string())
@@ -268,6 +286,7 @@ pub fn put_vault_item(
     plaintext_bytes: Vec<u8>,
     tags: Vec<String>,
 ) -> Result<VaultItemMetaDto, String> {
+    let plaintext_bytes = Zeroizing::new(plaintext_bytes);
     let parsed_type = match item_type.to_ascii_lowercase().as_str() {
         "note" => VaultItemType::Note,
         "photo" => VaultItemType::Photo,
@@ -290,7 +309,7 @@ pub fn put_vault_item(
 pub fn read_vault_item_in_memory(item_id: String) -> Result<Vec<u8>, String> {
     manager()
         .read_item_in_memory(&item_id)
-        .map(|z| (*z).clone())
+        .map(|mut z| std::mem::take(&mut *z))
         .map_err(|e| e.to_string())
 }
 
@@ -302,11 +321,18 @@ pub fn pair_ble_token(
     device_id: String,
     device_name: String,
     simulator_mode: bool,
+    device_slot: u8,
     custom_secret_hex: Option<String>,
 ) -> Result<String, String> {
     manager()
-        .pair_ble_token(device_id, device_name, simulator_mode, custom_secret_hex)
-        .map(|z| (*z).clone())
+        .pair_ble_token(
+            device_id,
+            device_name,
+            simulator_mode,
+            device_slot,
+            custom_secret_hex,
+        )
+        .map(|mut z| std::mem::take(&mut *z))
         .map_err(|e| e.to_string())
 }
 
@@ -324,6 +350,7 @@ pub fn ble_verify_heartbeat(packet: Vec<u8>) -> Result<BleHeartbeatDto, String> 
     manager()
         .ble_verify_heartbeat(&packet)
         .map(|h| BleHeartbeatDto {
+            device_slot: h.device_slot,
             seq: h.seq,
             flags: h.flags,
             battery_pct: h.battery_pct,
@@ -384,6 +411,7 @@ pub fn import_aegis_archive(
     target_vault_dir: String,
     mnemonic: String,
 ) -> Result<VaultStatusDto, String> {
+    let mnemonic = Zeroizing::new(mnemonic);
     manager()
         .import_aegis_archive(
             Path::new(&archive_path),

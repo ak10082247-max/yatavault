@@ -27,6 +27,7 @@ class _VaultHomeScreenState extends ConsumerState<VaultHomeScreen> {
   VaultItemCategory? _selectedCategory;
 
   bool _scanningHardware = false;
+  int _selectedBleSlot = 0;
   List<DiscoveredBleFob> _foundHardwareFobs = <DiscoveredBleFob>[];
   String? _lastSelfTestSummary;
 
@@ -470,6 +471,7 @@ class _VaultHomeScreenState extends ConsumerState<VaultHomeScreen> {
                           deviceId: 'yatavault-sim-01',
                           deviceName: 'YataFob Simulator',
                           simulatorMode: true,
+                          deviceSlot: _selectedBleSlot,
                         ),
                         child: const Text('Enable Simulator'),
                       ),
@@ -477,14 +479,35 @@ class _VaultHomeScreenState extends ConsumerState<VaultHomeScreen> {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Link: ${state.ble.linkState.name} · Last Verified Seq: #${state.ble.lastSeq}'
-                  '${state.ble.batteryPct != null ? ' · Battery: ${state.ble.batteryPct}%' : ''}'
-                  '${state.ble.rssiDbm != null ? ' · RSSI: ${state.ble.rssiDbm} dBm' : ''}',
+                  'Link: ${state.ble.linkState.name} | Slot: ${state.ble.deviceSlot} | Last Verified Seq: #${state.ble.lastSeq}'
+                  '${state.ble.batteryPct != null ? ' | Battery: ${state.ble.batteryPct}%' : ''}'
+                  '${state.ble.rssiDbm != null ? ' | RSSI: ${state.ble.rssiDbm} dBm' : ''}',
                   style: const TextStyle(
                     fontFamily: 'monospace',
                     fontSize: 12,
                     color: YataColors.textSecondary,
                   ),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: <Widget>[
+                    const Text(
+                      'Fob Device Slot:',
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(width: 10),
+                    SegmentedButton<int>(
+                      segments: const <ButtonSegment<int>>[
+                        ButtonSegment<int>(value: 0, label: Text('0')),
+                        ButtonSegment<int>(value: 1, label: Text('1')),
+                        ButtonSegment<int>(value: 2, label: Text('2')),
+                        ButtonSegment<int>(value: 3, label: Text('3')),
+                      ],
+                      selected: <int>{_selectedBleSlot},
+                      onSelectionChanged: (sel) =>
+                          setState(() => _selectedBleSlot = sel.first),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 14),
                 if (state.ble.simulatorMode) ...<Widget>[
@@ -618,8 +641,9 @@ class _VaultHomeScreenState extends ConsumerState<VaultHomeScreen> {
                           deviceId: fob.deviceId,
                           deviceName: fob.name,
                           simulatorMode: false,
+                          deviceSlot: _selectedBleSlot,
                         ),
-                        child: const Text('Pair'),
+                        child: Text('Pair Slot $_selectedBleSlot'),
                       ),
                     );
                   }),

@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:yatavault/core/security/volatile_memory_registry.dart';
 import 'package:yatavault/core/theme/app_theme.dart';
 import 'package:yatavault/data/services/dead_mans_switch_controller.dart';
 import 'package:yatavault/domain/models/vault_models.dart';
@@ -11,7 +12,10 @@ import 'package:yatavault/ui/screens/note_editor_screen.dart';
 /// On-the-fly in-memory viewer for decrypted vault files.
 ///
 /// Never writes decrypted bytes to temporary files or OS caches.
-/// Deterministically zeroes the Dart `Uint8List` buffer when popped or disposed.
+/// Deterministically zero-fills the Dart `Uint8List` buffer via
+/// [VolatileMemoryRegistry] and evicts decoded bitmaps on disposal,
+/// app backgrounding (`inactive`/`paused`/`hidden`/`detached`), or any
+/// state transition away from `ACTIVE_UNLOCKED`.
 class SecureViewerScreen extends ConsumerStatefulWidget {
   const SecureViewerScreen({super.key, required this.item});
 
@@ -21,7 +25,8 @@ class SecureViewerScreen extends ConsumerStatefulWidget {
   ConsumerState<SecureViewerScreen> createState() => _SecureViewerScreenState();
 }
 
-class _SecureViewerScreenState extends ConsumerState<SecureViewerScreen> {
+class _SecureViewerScreenState extends ConsumerState<SecureViewerScreen>
+    with WidgetsBindingObserver {
   Uint8List? _plaintextBuffer;
   bool _loading = true;
   String? _error;
@@ -29,7 +34,21 @@ class _SecureViewerScreenState extends ConsumerState<SecureViewerScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _decryptIntoRam();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      _zeroBuffer();
+      if (mounted && Navigator.of(context).canPop()) {
+        Navigator.of(context).pop();
+      }
+    }
   }
 
   Future<void> _decryptIntoRam() async {
@@ -41,7 +60,7 @@ class _SecureViewerScreenState extends ConsumerState<SecureViewerScreen> {
         .read(vaultControllerProvider.notifier)
         .decryptItemInMemory(widget.item.id);
     if (!mounted) {
-      if (bytes != null) bytes.fillRange(0, bytes.length, 0);
+      VolatileMemoryRegistry.instance.releaseAndZero(bytes);
       return;
     }
     setState(() {
@@ -54,33 +73,30 @@ class _SecureViewerScreenState extends ConsumerState<SecureViewerScreen> {
   }
 
   void _zeroBuffer() {
-    final buf = _plaintextBuffer;
-    if (buf != null && buf.isNotEmpty) {
-      buf.fillRange(0, buf.length, 0);
-    }
+    VolatileMemoryRegistry.instance.releaseAndZero(_plaintextBuffer);
     _plaintextBuffer = null;
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _zeroBuffer();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final lockState = ref.watch(
+    ref.listen<VaultLockState>(
       vaultControllerProvider.select((s) => s.lockState),
-    );
-    // Automatically close & zero memory if vault leaves ACTIVE_UNLOCKED!
-    if (lockState != VaultLockState.activeUnlocked) {
-      _zeroBuffer();
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && Navigator.of(context).canPop()) {
-          Navigator.of(context).pop();
+      (_, nextState) {
+        if (nextState != VaultLockState.activeUnlocked) {
+          _zeroBuffer();
+          if (mounted && Navigator.of(context).canPop()) {
+            Navigator.of(context).pop();
+          }
         }
-      });
-    }
+      },
+    );
 
     return Scaffold(
       appBar: AppBar(
@@ -120,7 +136,7 @@ class _SecureViewerScreenState extends ConsumerState<SecureViewerScreen> {
               runSpacing: 6,
               children: <Widget>[
                 const Text(
-                  'RAM-ONLY DECRYPTION · ZERO DISK CACHE',
+                  'RAM-ONLY DECRYPTION | ZERO DISK CACHE',
                   style: TextStyle(
                     color: YataColors.statusUnlocked,
                     fontSize: 11,
@@ -137,7 +153,7 @@ class _SecureViewerScreenState extends ConsumerState<SecureViewerScreen> {
                   ),
                 ),
                 Text(
-                  'SHA-256: ${widget.item.sha256Hex.substring(0, 16)}…',
+                  'SHA-256: ${widget.item.sha256Hex.substring(0, 16)}...',
                   style: const TextStyle(
                     fontFamily: 'monospace',
                     fontSize: 11,
@@ -201,7 +217,6 @@ class _SecureViewerScreenState extends ConsumerState<SecureViewerScreen> {
       );
     }
 
-    // Binary document / video: show verified metadata & bounded hex preview in RAM
     final previewLen = bytes.length.clamp(0, 512);
     final hexDump = StringBuffer();
     for (var i = 0; i < previewLen; i += 16) {
@@ -224,7 +239,7 @@ class _SecureViewerScreenState extends ConsumerState<SecureViewerScreen> {
           ),
           const SizedBox(height: 6),
           Text(
-            'MIME: ${widget.item.mimeType} · Decrypted strictly into RAM buffer (never exported to OS temp files).',
+            'MIME: ${widget.item.mimeType} - Decrypted strictly into RAM buffer (never exported to OS temp files).',
             style: const TextStyle(
               color: YataColors.textSecondary,
               fontSize: 12.5,

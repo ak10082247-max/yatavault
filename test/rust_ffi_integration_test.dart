@@ -76,19 +76,34 @@ void main() {
         final exportedBytes = await bridge.exportAegisArchive(aegisPath);
         expect(exportedBytes, greaterThan(64));
 
-        // Pair BLE simulator -> HMAC heartbeat -> signed LOCK_NOW immediate RAM purge
+        // Pair BLE simulator on multi-device slot 2 -> HMAC heartbeat -> anti-replay -> signed LOCK_NOW
         await bridge.pairBleToken(
           deviceId: 'ffi-sim-01',
           deviceName: 'FFI Sim Fob',
           simulatorMode: true,
+          deviceSlot: 2,
         );
         final challenge = bridge.bleIssueChallenge();
+        expect(challenge.length, 23);
+        expect(challenge[2], 2); // device_slot byte
         final hbResp = bridge.bleSimulatorRespondHeartbeat(
           challengePacket: challenge,
           batteryPct: 95,
           rssiDbm: -48,
         );
+        expect(hbResp.length, 49);
+
+        // Tampered packet with huge sequence must fail without desyncing counter
+        final spam = Uint8List.fromList(hbResp);
+        spam[3] = 0xFF;
+        spam[4] = 0xFF;
+        spam[5] = 0xFF;
+        spam[6] = 0x7F;
+        expect(() => bridge.bleVerifyHeartbeat(spam), throwsA(anything));
+
+        // Authentic frame still passes after spam
         final hb = bridge.bleVerifyHeartbeat(hbResp);
+        expect(hb.deviceSlot, 2);
         expect(hb.batteryPct, 95);
         expect(hb.rssiHintDbm, -48);
 
@@ -97,6 +112,7 @@ void main() {
 
         // Signed BLE Panic packet immediately purges Master Key in Rust RAM
         final panicPkt = bridge.bleSimulatorSignPanic();
+        expect(panicPkt.length, 55);
         bridge.bleVerifyAndExecutePanic(panicPkt);
         expect(bridge.getVaultStatus().isUnlocked, isFalse);
 

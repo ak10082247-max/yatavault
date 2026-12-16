@@ -177,6 +177,7 @@ class BleTelemetry {
   const BleTelemetry({
     this.linkState = BleLinkState.unpaired,
     this.deviceName,
+    this.deviceSlot = 0,
     this.simulatorMode = false,
     this.faradaySimulated = false,
     this.lastSeq = 0,
@@ -188,6 +189,7 @@ class BleTelemetry {
 
   final BleLinkState linkState;
   final String? deviceName;
+  final int deviceSlot;
   final bool simulatorMode;
   final bool faradaySimulated;
   final int lastSeq;
@@ -204,6 +206,7 @@ class BleTelemetry {
     BleLinkState? linkState,
     String? deviceName,
     bool clearDeviceName = false,
+    int? deviceSlot,
     bool? simulatorMode,
     bool? faradaySimulated,
     int? lastSeq,
@@ -216,6 +219,7 @@ class BleTelemetry {
     return BleTelemetry(
       linkState: linkState ?? this.linkState,
       deviceName: clearDeviceName ? null : (deviceName ?? this.deviceName),
+      deviceSlot: deviceSlot ?? this.deviceSlot,
       simulatorMode: simulatorMode ?? this.simulatorMode,
       faradaySimulated: faradaySimulated ?? this.faradaySimulated,
       lastSeq: lastSeq ?? this.lastSeq,
@@ -327,6 +331,7 @@ class BridgeVaultStatus {
     this.itemCount = 0,
     this.blePaired = false,
     this.bleSimulatorMode = false,
+    this.bleDeviceSlot = 0,
     this.bleDeviceName,
     this.failedPinAttempts = 0,
   });
@@ -337,6 +342,7 @@ class BridgeVaultStatus {
   final int itemCount;
   final bool blePaired;
   final bool bleSimulatorMode;
+  final int bleDeviceSlot;
   final String? bleDeviceName;
   final int failedPinAttempts;
 }
@@ -345,12 +351,14 @@ class BridgeVaultStatus {
 @immutable
 class BridgeHeartbeat {
   const BridgeHeartbeat({
+    this.deviceSlot = 0,
     required this.seq,
     required this.flags,
     required this.batteryPct,
     required this.rssiHintDbm,
   });
 
+  final int deviceSlot;
   final int seq;
   final int flags;
   final int batteryPct;

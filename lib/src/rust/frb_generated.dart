@@ -134,6 +134,7 @@ abstract class RustLibApi extends BaseApi {
       {required String deviceId,
       required String deviceName,
       required bool simulatorMode,
+      required int deviceSlot,
       String? customSecretHex});
 
   Future<VaultItemMetaDto> crateApiVaultApiPutVaultItem(
@@ -622,6 +623,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       {required String deviceId,
       required String deviceName,
       required bool simulatorMode,
+      required int deviceSlot,
       String? customSecretHex}) {
     return handler.executeNormal(NormalTask(
       callFfi: (port_) {
@@ -629,6 +631,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(deviceId, serializer);
         sse_encode_String(deviceName, serializer);
         sse_encode_bool(simulatorMode, serializer);
+        sse_encode_u_8(deviceSlot, serializer);
         sse_encode_opt_String(customSecretHex, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
             funcId: 19, port: port_);
@@ -638,7 +641,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         decodeErrorData: sse_decode_String,
       ),
       constMeta: kCrateApiVaultApiPairBleTokenConstMeta,
-      argValues: [deviceId, deviceName, simulatorMode, customSecretHex],
+      argValues: [
+        deviceId,
+        deviceName,
+        simulatorMode,
+        deviceSlot,
+        customSecretHex
+      ],
       apiImpl: this,
     ));
   }
@@ -650,6 +659,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           "deviceId",
           "deviceName",
           "simulatorMode",
+          "deviceSlot",
           "customSecretHex"
         ],
       );
@@ -930,13 +940,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   BleHeartbeatDto dco_decode_ble_heartbeat_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 4)
-      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
     return BleHeartbeatDto(
-      seq: dco_decode_u_32(arr[0]),
-      flags: dco_decode_u_8(arr[1]),
-      batteryPct: dco_decode_u_8(arr[2]),
-      rssiHintDbm: dco_decode_i_8(arr[3]),
+      deviceSlot: dco_decode_u_8(arr[0]),
+      seq: dco_decode_u_32(arr[1]),
+      flags: dco_decode_u_8(arr[2]),
+      batteryPct: dco_decode_u_8(arr[3]),
+      rssiHintDbm: dco_decode_i_8(arr[4]),
     );
   }
 
@@ -1061,8 +1072,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   VaultStatusDto dco_decode_vault_status_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 8)
-      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
+    if (arr.length != 9)
+      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
     return VaultStatusDto(
       isUnlocked: dco_decode_bool(arr[0]),
       vaultId: dco_decode_opt_String(arr[1]),
@@ -1070,8 +1081,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       itemCount: dco_decode_u_32(arr[3]),
       blePaired: dco_decode_bool(arr[4]),
       bleSimulatorMode: dco_decode_bool(arr[5]),
-      bleDeviceName: dco_decode_opt_String(arr[6]),
-      failedPinAttempts: dco_decode_u_8(arr[7]),
+      bleDeviceSlot: dco_decode_u_8(arr[6]),
+      bleDeviceName: dco_decode_opt_String(arr[7]),
+      failedPinAttempts: dco_decode_u_8(arr[8]),
     );
   }
 
@@ -1101,11 +1113,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @protected
   BleHeartbeatDto sse_decode_ble_heartbeat_dto(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_deviceSlot = sse_decode_u_8(deserializer);
     var var_seq = sse_decode_u_32(deserializer);
     var var_flags = sse_decode_u_8(deserializer);
     var var_batteryPct = sse_decode_u_8(deserializer);
     var var_rssiHintDbm = sse_decode_i_8(deserializer);
     return BleHeartbeatDto(
+        deviceSlot: var_deviceSlot,
         seq: var_seq,
         flags: var_flags,
         batteryPct: var_batteryPct,
@@ -1270,6 +1284,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_itemCount = sse_decode_u_32(deserializer);
     var var_blePaired = sse_decode_bool(deserializer);
     var var_bleSimulatorMode = sse_decode_bool(deserializer);
+    var var_bleDeviceSlot = sse_decode_u_8(deserializer);
     var var_bleDeviceName = sse_decode_opt_String(deserializer);
     var var_failedPinAttempts = sse_decode_u_8(deserializer);
     return VaultStatusDto(
@@ -1279,6 +1294,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         itemCount: var_itemCount,
         blePaired: var_blePaired,
         bleSimulatorMode: var_bleSimulatorMode,
+        bleDeviceSlot: var_bleDeviceSlot,
         bleDeviceName: var_bleDeviceName,
         failedPinAttempts: var_failedPinAttempts);
   }
@@ -1310,6 +1326,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   void sse_encode_ble_heartbeat_dto(
       BleHeartbeatDto self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_u_8(self.deviceSlot, serializer);
     sse_encode_u_32(self.seq, serializer);
     sse_encode_u_8(self.flags, serializer);
     sse_encode_u_8(self.batteryPct, serializer);
@@ -1451,6 +1468,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_u_32(self.itemCount, serializer);
     sse_encode_bool(self.blePaired, serializer);
     sse_encode_bool(self.bleSimulatorMode, serializer);
+    sse_encode_u_8(self.bleDeviceSlot, serializer);
     sse_encode_opt_String(self.bleDeviceName, serializer);
     sse_encode_u_8(self.failedPinAttempts, serializer);
   }

@@ -640,6 +640,7 @@ fn wire__crate__api__vault_api__pair_ble_token_impl(
             let api_device_id = <String>::sse_decode(&mut deserializer);
             let api_device_name = <String>::sse_decode(&mut deserializer);
             let api_simulator_mode = <bool>::sse_decode(&mut deserializer);
+            let api_device_slot = <u8>::sse_decode(&mut deserializer);
             let api_custom_secret_hex = <Option<String>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
@@ -648,6 +649,7 @@ fn wire__crate__api__vault_api__pair_ble_token_impl(
                         api_device_id,
                         api_device_name,
                         api_simulator_mode,
+                        api_device_slot,
                         api_custom_secret_hex,
                     )?;
                     std::result::Result::Ok(output_ok)
@@ -993,11 +995,13 @@ impl SseDecode for crate::api::vault_api::BleGattSpecDto {
 impl SseDecode for crate::api::vault_api::BleHeartbeatDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_deviceSlot = <u8>::sse_decode(deserializer);
         let mut var_seq = <u32>::sse_decode(deserializer);
         let mut var_flags = <u8>::sse_decode(deserializer);
         let mut var_batteryPct = <u8>::sse_decode(deserializer);
         let mut var_rssiHintDbm = <i8>::sse_decode(deserializer);
         return crate::api::vault_api::BleHeartbeatDto {
+            device_slot: var_deviceSlot,
             seq: var_seq,
             flags: var_flags,
             battery_pct: var_batteryPct,
@@ -1165,6 +1169,7 @@ impl SseDecode for crate::api::vault_api::VaultStatusDto {
         let mut var_itemCount = <u32>::sse_decode(deserializer);
         let mut var_blePaired = <bool>::sse_decode(deserializer);
         let mut var_bleSimulatorMode = <bool>::sse_decode(deserializer);
+        let mut var_bleDeviceSlot = <u8>::sse_decode(deserializer);
         let mut var_bleDeviceName = <Option<String>>::sse_decode(deserializer);
         let mut var_failedPinAttempts = <u8>::sse_decode(deserializer);
         return crate::api::vault_api::VaultStatusDto {
@@ -1174,6 +1179,7 @@ impl SseDecode for crate::api::vault_api::VaultStatusDto {
             item_count: var_itemCount,
             ble_paired: var_blePaired,
             ble_simulator_mode: var_bleSimulatorMode,
+            ble_device_slot: var_bleDeviceSlot,
             ble_device_name: var_bleDeviceName,
             failed_pin_attempts: var_failedPinAttempts,
         };
@@ -1311,6 +1317,7 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::vault_api::BleGattSpecDto>
 impl flutter_rust_bridge::IntoDart for crate::api::vault_api::BleHeartbeatDto {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
+            self.device_slot.into_into_dart().into_dart(),
             self.seq.into_into_dart().into_dart(),
             self.flags.into_into_dart().into_dart(),
             self.battery_pct.into_into_dart().into_dart(),
@@ -1399,6 +1406,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::vault_api::VaultStatusDto {
             self.item_count.into_into_dart().into_dart(),
             self.ble_paired.into_into_dart().into_dart(),
             self.ble_simulator_mode.into_into_dart().into_dart(),
+            self.ble_device_slot.into_into_dart().into_dart(),
             self.ble_device_name.into_into_dart().into_dart(),
             self.failed_pin_attempts.into_into_dart().into_dart(),
         ]
@@ -1438,6 +1446,7 @@ impl SseEncode for crate::api::vault_api::BleGattSpecDto {
 impl SseEncode for crate::api::vault_api::BleHeartbeatDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <u8>::sse_encode(self.device_slot, serializer);
         <u32>::sse_encode(self.seq, serializer);
         <u8>::sse_encode(self.flags, serializer);
         <u8>::sse_encode(self.battery_pct, serializer);
@@ -1572,6 +1581,7 @@ impl SseEncode for crate::api::vault_api::VaultStatusDto {
         <u32>::sse_encode(self.item_count, serializer);
         <bool>::sse_encode(self.ble_paired, serializer);
         <bool>::sse_encode(self.ble_simulator_mode, serializer);
+        <u8>::sse_encode(self.ble_device_slot, serializer);
         <Option<String>>::sse_encode(self.ble_device_name, serializer);
         <u8>::sse_encode(self.failed_pin_attempts, serializer);
     }

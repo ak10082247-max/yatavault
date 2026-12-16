@@ -71,34 +71,37 @@ class _YataVaultAppState extends ConsumerState<YataVaultApp>
       title: 'YataVault',
       debugShowCheckedModeBanner: false,
       theme: buildYataVaultTheme(),
-      home: Column(
-        children: <Widget>[
-          SafeArea(
-            bottom: false,
-            child: SecurityStatusBar(
-              state: appState,
-              onPanicLock: () => controller.triggerImmediateColdLock(
-                reason: 'Manual Panic Lock button pressed — RAM purged',
+      home: Material(
+        color: YataColors.bgVoid,
+        child: Column(
+          children: <Widget>[
+            SafeArea(
+              bottom: false,
+              child: SecurityStatusBar(
+                state: appState,
+                onPanicLock: () => controller.triggerImmediateColdLock(
+                  reason: 'Manual Panic Lock button pressed - RAM purged',
+                ),
               ),
             ),
-          ),
-          Expanded(
-            child: Stack(
-              fit: StackFit.expand,
-              children: <Widget>[
-                switch (appState.lockState) {
-                  VaultLockState.uninitialized => const OnboardingScreen(),
-                  VaultLockState.coldLocked => const ColdLockScreen(),
-                  VaultLockState.activeUnlocked ||
-                  VaultLockState.graceWarning =>
-                    const VaultHomeScreen(),
-                },
-                if (appState.lockState == VaultLockState.graceWarning)
-                  const GraceWarningOverlay(),
-              ],
+            Expanded(
+              child: Stack(
+                fit: StackFit.expand,
+                children: <Widget>[
+                  switch (appState.lockState) {
+                    VaultLockState.uninitialized => const OnboardingScreen(),
+                    VaultLockState.coldLocked => const ColdLockScreen(),
+                    VaultLockState.activeUnlocked ||
+                    VaultLockState.graceWarning =>
+                      const VaultHomeScreen(),
+                  },
+                  if (appState.lockState == VaultLockState.graceWarning)
+                    const GraceWarningOverlay(),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

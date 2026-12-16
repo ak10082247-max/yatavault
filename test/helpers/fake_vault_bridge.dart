@@ -18,6 +18,7 @@ class FakeVaultCryptoBridge implements VaultCryptoBridge {
 
   bool blePaired = false;
   bool bleSimulatorMode = false;
+  int bleDeviceSlot = 0;
   String? bleDeviceName;
   int _nextSeq = 1;
   int _lastRxSeq = 0;
@@ -60,6 +61,7 @@ class FakeVaultCryptoBridge implements VaultCryptoBridge {
       itemCount: unlocked ? _items.length : 0,
       blePaired: unlocked && blePaired,
       bleSimulatorMode: unlocked && bleSimulatorMode,
+      bleDeviceSlot: unlocked ? bleDeviceSlot : 0,
       bleDeviceName: unlocked ? bleDeviceName : null,
       failedPinAttempts: unlocked ? failedPins : 0,
     );
@@ -200,11 +202,13 @@ class FakeVaultCryptoBridge implements VaultCryptoBridge {
     required String deviceId,
     required String deviceName,
     required bool simulatorMode,
+    int deviceSlot = 0,
     String? customSecretHex,
   }) async {
     if (!unlocked) throw StateError('Vault locked');
     blePaired = true;
     bleSimulatorMode = simulatorMode;
+    bleDeviceSlot = deviceSlot;
     bleDeviceName = deviceName;
     _nextSeq = 1;
     _lastRxSeq = 0;
@@ -216,6 +220,7 @@ class FakeVaultCryptoBridge implements VaultCryptoBridge {
     if (!unlocked) throw StateError('Vault locked');
     blePaired = false;
     bleSimulatorMode = false;
+    bleDeviceSlot = 0;
     bleDeviceName = null;
   }
 
@@ -223,10 +228,11 @@ class FakeVaultCryptoBridge implements VaultCryptoBridge {
   Uint8List bleIssueChallenge() {
     if (!unlocked || !blePaired) throw StateError('BLE unavailable');
     final seq = _nextSeq++;
-    final pkt = Uint8List(22);
-    pkt[0] = 0x01;
+    final pkt = Uint8List(23);
+    pkt[0] = 0x02;
     pkt[1] = 0x01;
-    ByteData.sublistView(pkt).setUint32(2, seq, Endian.little);
+    pkt[2] = bleDeviceSlot;
+    ByteData.sublistView(pkt).setUint32(3, seq, Endian.little);
     return pkt;
   }
 
@@ -236,52 +242,61 @@ class FakeVaultCryptoBridge implements VaultCryptoBridge {
     required int batteryPct,
     required int rssiDbm,
   }) {
-    final seq = ByteData.sublistView(challengePacket).getUint32(2, Endian.little);
-    final resp = Uint8List(48);
-    resp[0] = 0x01;
+    final slot = challengePacket[2];
+    final seq =
+        ByteData.sublistView(challengePacket).getUint32(3, Endian.little);
+    final resp = Uint8List(49);
+    resp[0] = 0x02;
     resp[1] = 0x01;
-    ByteData.sublistView(resp).setUint32(2, seq, Endian.little);
-    resp[14] = batteryPct;
-    resp[15] = rssiDbm & 0xFF;
-    resp[47] = 0xAA; // Marker tag checked in fake verify
+    resp[2] = slot;
+    ByteData.sublistView(resp).setUint32(3, seq, Endian.little);
+    resp[15] = batteryPct;
+    resp[16] = rssiDbm & 0xFF;
+    resp[48] = 0xAA; // Marker tag checked in fake verify
     return resp;
   }
 
   @override
   BridgeHeartbeat bleVerifyHeartbeat(Uint8List packet) {
     if (!unlocked || !blePaired) throw StateError('BLE unavailable');
-    if (packet.length != 48 || packet[47] != 0xAA) {
+    if (packet.length != 49 || packet[48] != 0xAA) {
       throw StateError('InvalidMac');
     }
-    final seq = ByteData.sublistView(packet).getUint32(2, Endian.little);
+    final slot = packet[2];
+    if (slot != bleDeviceSlot) throw StateError('DeviceSlotMismatch');
+    final seq = ByteData.sublistView(packet).getUint32(3, Endian.little);
     if (seq <= _lastRxSeq) throw StateError('ReplayDetected');
     _lastRxSeq = seq;
     return BridgeHeartbeat(
+      deviceSlot: slot,
       seq: seq,
       flags: packet[1],
-      batteryPct: packet[14],
-      rssiHintDbm: packet[15].toSigned(8),
+      batteryPct: packet[15],
+      rssiHintDbm: packet[16].toSigned(8),
     );
   }
 
   @override
   Uint8List bleSimulatorSignPanic() {
     final seq = _lastRxSeq + 1;
-    final pkt = Uint8List(54);
-    pkt[0] = 0x01;
+    final pkt = Uint8List(55);
+    pkt[0] = 0x02;
     pkt[1] = 0xFF;
-    ByteData.sublistView(pkt).setUint32(2, seq, Endian.little);
-    pkt[53] = 0xEE;
+    pkt[2] = bleDeviceSlot;
+    ByteData.sublistView(pkt).setUint32(3, seq, Endian.little);
+    pkt[54] = 0xEE;
     return pkt;
   }
 
   @override
   int bleVerifyAndExecutePanic(Uint8List packet) {
     if (!unlocked || !blePaired) throw StateError('BLE unavailable');
-    if (packet.length != 54 || packet[1] != 0xFF || packet[53] != 0xEE) {
+    if (packet.length != 55 || packet[1] != 0xFF || packet[54] != 0xEE) {
       throw StateError('InvalidMac');
     }
-    final seq = ByteData.sublistView(packet).getUint32(2, Endian.little);
+    final slot = packet[2];
+    if (slot != bleDeviceSlot) throw StateError('DeviceSlotMismatch');
+    final seq = ByteData.sublistView(packet).getUint32(3, Endian.little);
     if (seq <= _lastRxSeq) throw StateError('ReplayDetected');
     _lastRxSeq = seq;
     unlocked = false; // Immediate RAM purge!
@@ -291,21 +306,24 @@ class FakeVaultCryptoBridge implements VaultCryptoBridge {
   @override
   Uint8List bleSimulatorSignGraceAck() {
     final seq = _lastRxSeq + 1;
-    final pkt = Uint8List(54);
-    pkt[0] = 0x01;
+    final pkt = Uint8List(55);
+    pkt[0] = 0x02;
     pkt[1] = 0xA5;
-    ByteData.sublistView(pkt).setUint32(2, seq, Endian.little);
-    pkt[53] = 0xCC;
+    pkt[2] = bleDeviceSlot;
+    ByteData.sublistView(pkt).setUint32(3, seq, Endian.little);
+    pkt[54] = 0xCC;
     return pkt;
   }
 
   @override
   int bleVerifyGraceAck(Uint8List packet) {
     if (!unlocked || !blePaired) throw StateError('BLE unavailable');
-    if (packet.length != 54 || packet[1] != 0xA5 || packet[53] != 0xCC) {
+    if (packet.length != 55 || packet[1] != 0xA5 || packet[54] != 0xCC) {
       throw StateError('InvalidMac');
     }
-    final seq = ByteData.sublistView(packet).getUint32(2, Endian.little);
+    final slot = packet[2];
+    if (slot != bleDeviceSlot) throw StateError('DeviceSlotMismatch');
+    final seq = ByteData.sublistView(packet).getUint32(3, Endian.little);
     if (seq <= _lastRxSeq) throw StateError('ReplayDetected');
     _lastRxSeq = seq;
     return seq;

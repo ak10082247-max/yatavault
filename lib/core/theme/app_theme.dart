@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 /// Dark-mode-first tactical security color palette and typography for YataVault.
@@ -34,10 +35,13 @@ ThemeData buildYataVaultTheme() {
     outline: YataColors.borderSubtle,
   );
 
-  return ThemeData(
+  final base = ThemeData(
     useMaterial3: true,
     brightness: Brightness.dark,
     colorScheme: colorScheme,
+  );
+
+  return base.copyWith(
     scaffoldBackgroundColor: YataColors.bgVoid,
     appBarTheme: const AppBarTheme(
       backgroundColor: YataColors.bgVoid,
@@ -77,7 +81,10 @@ ThemeData buildYataVaultTheme() {
       style: FilledButton.styleFrom(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
+        textStyle: Typography.material2021(platform: defaultTargetPlatform)
+            .white
+            .labelLarge
+            ?.copyWith(fontWeight: FontWeight.w600, fontSize: 15),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(

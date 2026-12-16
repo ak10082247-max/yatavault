@@ -3,11 +3,19 @@
 //! Disk layout inside `<vault_dir>`:
 //! - `vault_header.json`: Public KDF salt, Argon2id params, and vault UUID (zero secrets).
 //! - `vault_index.enc`: AES-256-GCM encrypted metadata manifest (filenames, MIME types,
-//!   PIN Argon2id verifier, paired BLE fob secret, dead-man's switch policy).
+//!   PIN salt + Argon2id verifier, paired BLE fob secret & device slot, dead-man's switch policy).
 //! - `blobs/<uuid>.enc`: AES-256-GCM encrypted item payloads with unique 96-bit random
 //!   nonces and item-bound AAD. Disk filenames are strictly random UUIDs.
+//!
+//! Crash safety:
+//! - Every write uses `atomic_write()`: write to `<filename>.yatatmp`, call `sync_all()`
+//!   to flush OS page cache to non-volatile storage, close handle, and atomically rename.
+//! - PIN rotation updates both `pin_salt_hex` and `pin_verifier_hex` inside a single
+//!   atomic write of `vault_index.enc` (never leaving salt and verifier out of sync).
+//! - Item deletion commits `vault_index.enc` first before wiping and unlinking the blob.
 
-use std::fs;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -22,7 +30,7 @@ use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 use crate::ble_auth::{
     fob_sign_event, fob_sign_heartbeat, BleAuthError, BleAuthSession, BlePairingSecret,
     VerifiedFobEvent, VerifiedHeartbeat, CMD_HEARTBEAT_CHALLENGE, FLAG_PROXIMITY_OK,
-    OPCODE_GRACE_ACK, OPCODE_PANIC_LOCK_NOW,
+    MAX_DEVICE_SLOTS, OPCODE_GRACE_ACK, OPCODE_PANIC_LOCK_NOW,
 };
 use crate::crypto::{
     decrypt_aes256_gcm, derive_master_key, derive_pin_verifier, encrypt_aes256_gcm, random_bytes,
@@ -76,7 +84,7 @@ pub enum VaultItemType {
     Document,
 }
 
-/// Public unencrypted vault header containing only non-secret KDF parameters and random salts.
+/// Public unencrypted vault header containing only non-secret KDF parameters and initial salts.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VaultHeader {
     pub format_version: u16,
@@ -140,6 +148,8 @@ pub struct BlePairingRecord {
     pub device_id: String,
     pub device_name: String,
     pub simulator_mode: bool,
+    #[serde(default)]
+    pub device_slot: u8,
     pub shared_secret_hex: String,
 }
 
@@ -147,6 +157,8 @@ pub struct BlePairingRecord {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VaultIndex {
     pub format_version: u16,
+    #[serde(default)]
+    pub pin_salt_hex: Option<String>,
     pub pin_verifier_hex: String,
     pub ble_pairing: Option<BlePairingRecord>,
     pub policy: VaultSecurityPolicy,
@@ -155,14 +167,21 @@ pub struct VaultIndex {
 
 impl Drop for VaultIndex {
     fn drop(&mut self) {
+        if let Some(ref mut salt) = self.pin_salt_hex {
+            salt.zeroize();
+        }
         self.pin_verifier_hex.zeroize();
         if let Some(ref mut ble) = self.ble_pairing {
             ble.zeroize();
         }
         for entry in &mut self.entries {
+            entry.id.zeroize();
             entry.original_filename.zeroize();
             entry.mime_type.zeroize();
             entry.sha256_hex.zeroize();
+            for tag in &mut entry.tags {
+                tag.zeroize();
+            }
         }
     }
 }
@@ -195,6 +214,13 @@ impl ActiveSession {
             .join(format!("{item_id}.enc"))
     }
 
+    fn active_pin_salt_hex(&self) -> &str {
+        self.index
+            .pin_salt_hex
+            .as_deref()
+            .unwrap_or(&self.header.pin_salt_hex)
+    }
+
     fn persist_index(&self) -> Result<(), VaultError> {
         let json_bytes = Zeroizing::new(serde_json::to_vec(&self.index)?);
         let encrypted = encrypt_aes256_gcm(&self.index_key, &json_bytes, &self.index_aad())?;
@@ -225,6 +251,7 @@ pub struct VaultRuntimeStatus {
     pub item_count: u32,
     pub ble_paired: bool,
     pub ble_simulator_mode: bool,
+    pub ble_device_slot: u8,
     pub ble_device_name: Option<String>,
     pub failed_pin_attempts: u8,
 }
@@ -258,30 +285,10 @@ impl VaultManager {
     pub fn status(&self) -> VaultRuntimeStatus {
         let guard = match self.session.read() {
             Ok(g) => g,
-            Err(_) => {
-                return VaultRuntimeStatus {
-                    is_unlocked: false,
-                    vault_id: None,
-                    key_fingerprint: None,
-                    item_count: 0,
-                    ble_paired: false,
-                    ble_simulator_mode: false,
-                    ble_device_name: None,
-                    failed_pin_attempts: 0,
-                }
-            }
+            Err(_) => return Self::locked_status(),
         };
         match guard.as_ref() {
-            None => VaultRuntimeStatus {
-                is_unlocked: false,
-                vault_id: None,
-                key_fingerprint: None,
-                item_count: 0,
-                ble_paired: false,
-                ble_simulator_mode: false,
-                ble_device_name: None,
-                failed_pin_attempts: 0,
-            },
+            None => Self::locked_status(),
             Some(s) => VaultRuntimeStatus {
                 is_unlocked: true,
                 vault_id: Some(s.header.vault_id.clone()),
@@ -294,9 +301,29 @@ impl VaultManager {
                     .as_ref()
                     .map(|b| b.simulator_mode)
                     .unwrap_or(false),
+                ble_device_slot: s
+                    .index
+                    .ble_pairing
+                    .as_ref()
+                    .map(|b| b.device_slot)
+                    .unwrap_or(0),
                 ble_device_name: s.index.ble_pairing.as_ref().map(|b| b.device_name.clone()),
                 failed_pin_attempts: s.failed_pin_attempts,
             },
+        }
+    }
+
+    fn locked_status() -> VaultRuntimeStatus {
+        VaultRuntimeStatus {
+            is_unlocked: false,
+            vault_id: None,
+            key_fingerprint: None,
+            item_count: 0,
+            ble_paired: false,
+            ble_simulator_mode: false,
+            ble_device_slot: 0,
+            ble_device_name: None,
+            failed_pin_attempts: 0,
         }
     }
 
@@ -326,12 +353,13 @@ impl VaultManager {
         let file_key = master_key.derive_subkey(SUBKEY_CTX_FILES);
         let archive_key = master_key.derive_subkey(SUBKEY_CTX_ARCHIVE);
 
+        let pin_salt_hex = hex::encode(pin_salt);
         let vault_id = Uuid::new_v4().to_string();
         let header = VaultHeader {
             format_version: VAULT_FORMAT_VERSION,
             vault_id,
             kdf_salt_hex: hex::encode(kdf_salt),
-            pin_salt_hex: hex::encode(pin_salt),
+            pin_salt_hex: pin_salt_hex.clone(),
             master_kdf,
             pin_kdf,
             created_at_ms: now_ms(),
@@ -339,6 +367,7 @@ impl VaultManager {
 
         let index = VaultIndex {
             format_version: VAULT_FORMAT_VERSION,
+            pin_salt_hex: Some(pin_salt_hex),
             pin_verifier_hex: hex::encode(&pin_verifier[..]),
             ble_pairing: None,
             policy,
@@ -376,6 +405,8 @@ impl VaultManager {
         if !Self::vault_exists(vault_dir) {
             return Err(VaultError::VaultNotFound(vault_dir.display().to_string()));
         }
+        cleanup_orphan_temp_files(vault_dir);
+
         let header_bytes = fs::read(vault_dir.join(HEADER_FILE_NAME))?;
         let header: VaultHeader = serde_json::from_slice(&header_bytes)?;
 
@@ -399,9 +430,10 @@ impl VaultManager {
         let index: VaultIndex = serde_json::from_slice(&index_plain)?;
 
         let ble_session = match &index.ble_pairing {
-            Some(rec) => Some(BleAuthSession::new(BlePairingSecret::from_hex(
-                &rec.shared_secret_hex,
-            )?)),
+            Some(rec) => Some(BleAuthSession::new(
+                BlePairingSecret::from_hex(&rec.shared_secret_hex)?,
+                rec.device_slot,
+            )?),
             None => None,
         };
 
@@ -442,16 +474,20 @@ impl VaultManager {
         let mut guard = self.session.write().map_err(|_| VaultError::LockPoisoned)?;
         let session = guard.as_mut().ok_or(VaultError::VaultLocked)?;
 
-        let pin_salt_vec = hex::decode(&session.header.pin_salt_hex)
-            .map_err(|_| VaultError::InvalidCredentials)?;
-        let verifier_vec = hex::decode(&session.index.pin_verifier_hex)
-            .map_err(|_| VaultError::InvalidCredentials)?;
+        let pin_salt_vec = Zeroizing::new(
+            hex::decode(session.active_pin_salt_hex())
+                .map_err(|_| VaultError::InvalidCredentials)?,
+        );
+        let verifier_vec = Zeroizing::new(
+            hex::decode(&session.index.pin_verifier_hex)
+                .map_err(|_| VaultError::InvalidCredentials)?,
+        );
         if pin_salt_vec.len() != SALT_LEN || verifier_vec.len() != 32 {
             return Err(VaultError::InvalidCredentials);
         }
-        let mut pin_salt = [0u8; SALT_LEN];
+        let mut pin_salt = Zeroizing::new([0u8; SALT_LEN]);
         pin_salt.copy_from_slice(&pin_salt_vec);
-        let mut expected = [0u8; 32];
+        let mut expected = Zeroizing::new([0u8; 32]);
         expected.copy_from_slice(&verifier_vec);
 
         let valid = verify_pin_constant_time(pin, &pin_salt, &expected, &session.header.pin_kdf)?;
@@ -472,19 +508,26 @@ impl VaultManager {
         }
     }
 
-    /// Update the 6-digit Session PIN while unlocked.
+    /// Atomically update the 6-digit Session PIN inside `vault_index.enc`.
+    /// Both the fresh random salt and Argon2id verifier commit in a single atomic file rename.
     pub fn update_session_pin(&self, new_pin: &str) -> Result<(), VaultError> {
         let mut guard = self.session.write().map_err(|_| VaultError::LockPoisoned)?;
         let session = guard.as_mut().ok_or(VaultError::VaultLocked)?;
 
         let pin_salt = random_bytes::<SALT_LEN>();
         let verifier = derive_pin_verifier(new_pin, &pin_salt, &session.header.pin_kdf)?;
-        session.header.pin_salt_hex = hex::encode(pin_salt);
-        session.index.pin_verifier_hex = hex::encode(&verifier[..]);
+        let new_salt_hex = hex::encode(pin_salt);
+        let new_verifier_hex = hex::encode(&verifier[..]);
 
-        let header_json = serde_json::to_vec_pretty(&session.header)?;
-        atomic_write(&session.vault_dir.join(HEADER_FILE_NAME), &header_json)?;
-        session.persist_index()?;
+        let old_salt = session.index.pin_salt_hex.replace(new_salt_hex);
+        let old_verifier = std::mem::replace(&mut session.index.pin_verifier_hex, new_verifier_hex);
+
+        if let Err(err) = session.persist_index() {
+            // Roll back in-memory index on I/O failure so RAM matches disk.
+            session.index.pin_salt_hex = old_salt;
+            session.index.pin_verifier_hex = old_verifier;
+            return Err(err);
+        }
         Ok(())
     }
 
@@ -495,7 +538,7 @@ impl VaultManager {
         Ok(session.index.policy.clone())
     }
 
-    /// Update security policy (check-in timer, grace countdown 15–30s, sleep mode) in encrypted index.
+    /// Update security policy (check-in timer, grace countdown 15-30s, sleep mode) in encrypted index.
     pub fn update_policy(
         &self,
         mut policy: VaultSecurityPolicy,
@@ -580,7 +623,8 @@ impl VaultManager {
         Ok(plaintext)
     }
 
-    /// Delete an encrypted blob and remove its entry from `vault_index.enc`.
+    /// Atomically remove item from `vault_index.enc` FIRST, then wipe and unlink the blob file.
+    /// Ordering index commit before blob deletion guarantees crash consistency on power loss.
     pub fn delete_item(&self, item_id: &str) -> Result<(), VaultError> {
         let mut guard = self.session.write().map_err(|_| VaultError::LockPoisoned)?;
         let session = guard.as_mut().ok_or(VaultError::VaultLocked)?;
@@ -590,32 +634,38 @@ impl VaultManager {
         if session.index.entries.len() == before {
             return Err(VaultError::ItemNotFound(item_id.to_string()));
         }
+        session.persist_index()?;
+
         let path = session.blob_path(item_id);
         if path.exists() {
-            // Overwrite ciphertext file length with zeroes before unlink as defense-in-depth
             if let Ok(meta) = fs::metadata(&path) {
                 let zeros = vec![0u8; meta.len().min(4 * 1024 * 1024) as usize];
                 let _ = fs::write(&path, &zeros);
             }
             let _ = fs::remove_file(&path);
         }
-        session.persist_index()?;
         Ok(())
     }
 
-    /// Pair a hardware BLE fob or enable BLE Token Simulator Mode.
+    /// Pair a hardware BLE fob (for a chosen multi-device slot `0..=3`) or enable Simulator Mode.
     /// Returns the hex-encoded 256-bit shared secret once for out-of-band fob provisioning.
     pub fn pair_ble_token(
         &self,
         device_id: String,
         device_name: String,
         simulator_mode: bool,
+        device_slot: u8,
         custom_secret_hex: Option<String>,
     ) -> Result<Zeroizing<String>, VaultError> {
+        if device_slot >= MAX_DEVICE_SLOTS {
+            return Err(VaultError::BleAuth(BleAuthError::InvalidDeviceSlot(
+                device_slot,
+            )));
+        }
         let mut guard = self.session.write().map_err(|_| VaultError::LockPoisoned)?;
         let session = guard.as_mut().ok_or(VaultError::VaultLocked)?;
 
-        let secret = match custom_secret_hex {
+        let secret = match custom_secret_hex.map(Zeroizing::new) {
             Some(hex_str) if !hex_str.trim().is_empty() => {
                 BlePairingSecret::from_hex(hex_str.trim())?
             }
@@ -627,9 +677,10 @@ impl VaultManager {
             device_id,
             device_name,
             simulator_mode,
+            device_slot,
             shared_secret_hex: (*secret_hex).clone(),
         });
-        session.ble_session = Some(BleAuthSession::new(secret));
+        session.ble_session = Some(BleAuthSession::new(secret, device_slot)?);
         session.persist_index()?;
         Ok(secret_hex)
     }
@@ -644,7 +695,7 @@ impl VaultManager {
         Ok(())
     }
 
-    /// Issue a fresh 22-byte BLE HMAC challenge to write to the fob's `CHALLENGE` characteristic.
+    /// Issue a fresh 23-byte BLE HMAC challenge to write to the fob's `CHALLENGE` characteristic.
     pub fn ble_issue_challenge(&self) -> Result<Vec<u8>, VaultError> {
         let mut guard = self.session.write().map_err(|_| VaultError::LockPoisoned)?;
         let session = guard.as_mut().ok_or(VaultError::VaultLocked)?;
@@ -652,10 +703,10 @@ impl VaultManager {
             .ble_session
             .as_mut()
             .ok_or(VaultError::BleNotPaired)?;
-        Ok(ble.issue_challenge(CMD_HEARTBEAT_CHALLENGE).to_vec())
+        Ok(ble.issue_challenge(CMD_HEARTBEAT_CHALLENGE)?.to_vec())
     }
 
-    /// Verify a 48-byte BLE heartbeat notification packet from hardware or simulator fob.
+    /// Verify a 49-byte BLE heartbeat notification packet from hardware or simulator fob.
     pub fn ble_verify_heartbeat(&self, packet: &[u8]) -> Result<VerifiedHeartbeat, VaultError> {
         let mut guard = self.session.write().map_err(|_| VaultError::LockPoisoned)?;
         let session = guard.as_mut().ok_or(VaultError::VaultLocked)?;
@@ -666,7 +717,7 @@ impl VaultManager {
         Ok(ble.verify_heartbeat(packet)?)
     }
 
-    /// Verify a signed 54-byte BLE `LOCK_NOW` panic packet.
+    /// Verify a signed 55-byte BLE `LOCK_NOW` panic packet.
     /// Upon cryptographic authentication, **immediately purges Master Key from Rust RAM**.
     pub fn ble_verify_and_execute_panic(
         &self,
@@ -690,7 +741,7 @@ impl VaultManager {
         Ok(event)
     }
 
-    /// Verify a signed 54-byte BLE `GRACE_ACK` fob tap packet to cancel a grace warning.
+    /// Verify a signed 55-byte BLE `GRACE_ACK` fob tap packet to cancel a grace warning.
     pub fn ble_verify_grace_ack(&self, packet: &[u8]) -> Result<VerifiedFobEvent, VaultError> {
         let mut guard = self.session.write().map_err(|_| VaultError::LockPoisoned)?;
         let session = guard.as_mut().ok_or(VaultError::VaultLocked)?;
@@ -740,16 +791,12 @@ impl VaultManager {
             .ble_session
             .as_ref()
             .ok_or(VaultError::BleNotPaired)?;
-        let (active_seq, nonce) = ble
+        let (slot, active_seq, nonce) = ble
             .current_challenge()
             .ok_or(BleAuthError::NoActiveChallenge)?;
+        let next_seq = ble.last_rx_seq().max(active_seq).saturating_add(1);
         let secret = BlePairingSecret::from_hex(&pairing.shared_secret_hex)?;
-        let packet = fob_sign_event(
-            secret.as_bytes(),
-            opcode,
-            active_seq.wrapping_add(1),
-            &nonce,
-        )?;
+        let packet = fob_sign_event(secret.as_bytes(), opcode, slot, next_seq, &nonce)?;
         Ok(packet.to_vec())
     }
 
@@ -877,9 +924,10 @@ impl VaultManager {
         }
 
         let ble_session = match &inner.index.ble_pairing {
-            Some(rec) => Some(BleAuthSession::new(BlePairingSecret::from_hex(
-                &rec.shared_secret_hex,
-            )?)),
+            Some(rec) => Some(BleAuthSession::new(
+                BlePairingSecret::from_hex(&rec.shared_secret_hex)?,
+                rec.device_slot,
+            )?),
             None => None,
         };
 
@@ -915,14 +963,54 @@ fn derive_archive_envelope_key(
     key
 }
 
+/// Power-loss-safe atomic file write:
+/// 1. Writes complete ciphertext to `<filename>.yatatmp` in the same directory.
+/// 2. Calls `sync_all()` (`fsync` / `FlushFileBuffers`) so data hits flash before rename.
+/// 3. Atomically renames temp file over `path`.
+/// 4. On Unix, fsyncs the parent directory so the rename entry is durable across battery loss.
 fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), std::io::Error> {
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent)?;
+        }
     }
-    let tmp = path.with_extension("yatatmp");
-    fs::write(&tmp, bytes)?;
+    let tmp = temp_path_for(path);
+    {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(&tmp)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+    }
     fs::rename(&tmp, path)?;
+    #[cfg(unix)]
+    if let Some(parent) = path.parent() {
+        if let Ok(dir) = fs::File::open(parent) {
+            let _ = dir.sync_all();
+        }
+    }
     Ok(())
+}
+
+fn temp_path_for(path: &Path) -> PathBuf {
+    let mut os = path.as_os_str().to_os_string();
+    os.push(".yatatmp");
+    PathBuf::from(os)
+}
+
+fn cleanup_orphan_temp_files(vault_dir: &Path) {
+    for dir in [vault_dir.to_path_buf(), vault_dir.join(BLOBS_DIR_NAME)] {
+        if let Ok(entries) = fs::read_dir(&dir) {
+            for entry in entries.flatten() {
+                let p = entry.path();
+                if p.extension().and_then(|e| e.to_str()) == Some("yatatmp") {
+                    let _ = fs::remove_file(p);
+                }
+            }
+        }
+    }
 }
 
 fn now_ms() -> i64 {
@@ -979,6 +1067,9 @@ mod tests {
         assert_eq!(disk_name, format!("{}.enc", meta.id));
         assert!(!disk_name.contains("secret-recovery-note"));
 
+        // Verify no orphan .yatatmp files remain after atomic_write
+        assert!(!dir.path().join("vault_index.enc.yatatmp").exists());
+
         let raw_blob = fs::read(blob_entries[0].path()).unwrap();
         assert!(!raw_blob.windows(7).any(|w| w == b"Nuclear"));
         let raw_index = fs::read(dir.path().join(INDEX_FILE_NAME)).unwrap();
@@ -1012,6 +1103,34 @@ mod tests {
         assert_eq!(unlocked.item_count, 1);
         let decrypted2 = manager.read_item_in_memory(&meta.id).unwrap();
         assert_eq!(&decrypted2[..], secret_note);
+    }
+
+    #[test]
+    fn atomic_pin_rotation_survives_lock_and_unlock() {
+        let dir = TempDir::new().unwrap();
+        let manager = VaultManager::new();
+        let phrase = generate_mnemonic(12).unwrap();
+
+        manager
+            .create_vault(
+                dir.path(),
+                &phrase,
+                "111111",
+                VaultSecurityPolicy::default(),
+                KdfParams::fast_test(),
+                KdfParams::fast_test(),
+            )
+            .unwrap();
+
+        assert!(manager.verify_session_pin("111111").unwrap());
+        manager.update_session_pin("222222").unwrap();
+        assert!(!manager.verify_session_pin("111111").unwrap());
+        assert!(manager.verify_session_pin("222222").unwrap());
+
+        // Simulate power-off and cold unlock; rotated PIN + salt in vault_index.enc must persist
+        manager.lock_vault().unwrap();
+        manager.unlock_vault(dir.path(), &phrase).unwrap();
+        assert!(manager.verify_session_pin("222222").unwrap());
     }
 
     #[test]
@@ -1059,14 +1178,15 @@ mod tests {
             .unwrap();
 
         manager
-            .pair_ble_token("sim-fob-01".into(), "YataFob Sim".into(), true, None)
-            .expect("pair ble");
+            .pair_ble_token("sim-fob-01".into(), "YataFob Sim".into(), true, 1, None)
+            .expect("pair ble slot 1");
 
         let challenge = manager.ble_issue_challenge().unwrap();
         let hb = manager
             .ble_simulator_respond_heartbeat(&challenge, 97, -45)
             .unwrap();
         let verified_hb = manager.ble_verify_heartbeat(&hb).unwrap();
+        assert_eq!(verified_hb.device_slot, 1);
         assert_eq!(verified_hb.battery_pct, 97);
 
         let panic_packet = manager
@@ -1076,6 +1196,7 @@ mod tests {
             .ble_verify_and_execute_panic(&panic_packet)
             .expect("panic verified");
         assert_eq!(ev.opcode, OPCODE_PANIC_LOCK_NOW);
+        assert_eq!(ev.device_slot, 1);
         assert!(
             !manager.is_unlocked(),
             "Authenticated BLE LOCK_NOW must immediately purge RAM to COLD_LOCKED"

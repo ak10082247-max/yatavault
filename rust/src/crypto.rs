@@ -183,12 +183,18 @@ pub fn validate_mnemonic(phrase: &str) -> bool {
 }
 
 /// Normalize whitespace/casing and verify BIP-39 English checksum.
+/// All intermediate normalized buffers are wrapped in [`Zeroizing`] to avoid
+/// leaving unzeroized seed words on the heap.
 pub fn normalize_mnemonic(phrase: &str) -> Result<Zeroizing<String>, CryptoError> {
-    let normalized = phrase
-        .split_whitespace()
-        .map(|w| w.to_ascii_lowercase())
-        .collect::<Vec<_>>()
-        .join(" ");
+    let mut normalized = Zeroizing::new(String::with_capacity(phrase.len()));
+    for (idx, word) in phrase.split_whitespace().enumerate() {
+        if idx > 0 {
+            normalized.push(' ');
+        }
+        for ch in word.chars() {
+            normalized.push(ch.to_ascii_lowercase());
+        }
+    }
     let mnemonic = Mnemonic::parse_in_normalized(Language::English, &normalized)
         .map_err(|_| CryptoError::InvalidMnemonic)?;
     let count = mnemonic.word_count();

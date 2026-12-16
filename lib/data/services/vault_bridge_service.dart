@@ -48,6 +48,7 @@ abstract class VaultCryptoBridge {
     required String deviceId,
     required String deviceName,
     required bool simulatorMode,
+    int deviceSlot = 0,
     String? customSecretHex,
   });
   Future<void> unpairBleToken();
@@ -205,12 +206,14 @@ class RustVaultCryptoBridge implements VaultCryptoBridge {
     required String deviceId,
     required String deviceName,
     required bool simulatorMode,
+    int deviceSlot = 0,
     String? customSecretHex,
   }) {
     return rust_api.pairBleToken(
       deviceId: deviceId,
       deviceName: deviceName,
       simulatorMode: simulatorMode,
+      deviceSlot: deviceSlot,
       customSecretHex: customSecretHex,
     );
   }
@@ -229,6 +232,7 @@ class RustVaultCryptoBridge implements VaultCryptoBridge {
   BridgeHeartbeat bleVerifyHeartbeat(Uint8List packet) {
     final dto = rust_api.bleVerifyHeartbeat(packet: packet);
     return BridgeHeartbeat(
+      deviceSlot: dto.deviceSlot,
       seq: dto.seq,
       flags: dto.flags,
       batteryPct: dto.batteryPct,
@@ -297,6 +301,7 @@ class RustVaultCryptoBridge implements VaultCryptoBridge {
       itemCount: dto.itemCount,
       blePaired: dto.blePaired,
       bleSimulatorMode: dto.bleSimulatorMode,
+      bleDeviceSlot: dto.bleDeviceSlot,
       bleDeviceName: dto.bleDeviceName,
       failedPinAttempts: dto.failedPinAttempts,
     );

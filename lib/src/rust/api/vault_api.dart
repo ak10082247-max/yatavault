@@ -82,11 +82,13 @@ Future<String> pairBleToken(
         {required String deviceId,
         required String deviceName,
         required bool simulatorMode,
+        required int deviceSlot,
         String? customSecretHex}) =>
     RustLib.instance.api.crateApiVaultApiPairBleToken(
         deviceId: deviceId,
         deviceName: deviceName,
         simulatorMode: simulatorMode,
+        deviceSlot: deviceSlot,
         customSecretHex: customSecretHex);
 
 Future<void> unpairBleToken() =>
@@ -171,12 +173,14 @@ class BleGattSpecDto {
 
 /// Verified BLE heartbeat DTO.
 class BleHeartbeatDto {
+  final int deviceSlot;
   final int seq;
   final int flags;
   final int batteryPct;
   final int rssiHintDbm;
 
   const BleHeartbeatDto({
+    required this.deviceSlot,
     required this.seq,
     required this.flags,
     required this.batteryPct,
@@ -185,6 +189,7 @@ class BleHeartbeatDto {
 
   @override
   int get hashCode =>
+      deviceSlot.hashCode ^
       seq.hashCode ^
       flags.hashCode ^
       batteryPct.hashCode ^
@@ -195,6 +200,7 @@ class BleHeartbeatDto {
       identical(this, other) ||
       other is BleHeartbeatDto &&
           runtimeType == other.runtimeType &&
+          deviceSlot == other.deviceSlot &&
           seq == other.seq &&
           flags == other.flags &&
           batteryPct == other.batteryPct &&
@@ -317,6 +323,7 @@ class VaultStatusDto {
   final int itemCount;
   final bool blePaired;
   final bool bleSimulatorMode;
+  final int bleDeviceSlot;
   final String? bleDeviceName;
   final int failedPinAttempts;
 
@@ -327,6 +334,7 @@ class VaultStatusDto {
     required this.itemCount,
     required this.blePaired,
     required this.bleSimulatorMode,
+    required this.bleDeviceSlot,
     this.bleDeviceName,
     required this.failedPinAttempts,
   });
@@ -339,6 +347,7 @@ class VaultStatusDto {
       itemCount.hashCode ^
       blePaired.hashCode ^
       bleSimulatorMode.hashCode ^
+      bleDeviceSlot.hashCode ^
       bleDeviceName.hashCode ^
       failedPinAttempts.hashCode;
 
@@ -353,6 +362,7 @@ class VaultStatusDto {
           itemCount == other.itemCount &&
           blePaired == other.blePaired &&
           bleSimulatorMode == other.bleSimulatorMode &&
+          bleDeviceSlot == other.bleDeviceSlot &&
           bleDeviceName == other.bleDeviceName &&
           failedPinAttempts == other.failedPinAttempts;
 }

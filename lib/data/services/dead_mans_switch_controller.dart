@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:yatavault/core/security/volatile_memory_registry.dart';
 import 'package:yatavault/data/services/ble_proximity_service.dart';
 import 'package:yatavault/data/services/vault_bridge_service.dart';
 import 'package:yatavault/domain/models/vault_models.dart';
@@ -93,6 +94,7 @@ class VaultController extends Notifier<VaultAppState> {
     required String sessionPin,
     required SecurityPolicy policy,
     bool enableBleSimulator = true,
+    int bleDeviceSlot = 0,
     String? hardwareDeviceId,
     String? hardwareDeviceName,
     String? customBleSecretHex,
@@ -112,6 +114,7 @@ class VaultController extends Notifier<VaultAppState> {
           deviceId: hardwareDeviceId,
           deviceName: hardwareDeviceName ?? 'YataFob Hardware',
           simulatorMode: false,
+          deviceSlot: bleDeviceSlot,
           customSecretHex: customBleSecretHex,
         );
       } else if (enableBleSimulator) {
@@ -119,6 +122,7 @@ class VaultController extends Notifier<VaultAppState> {
           deviceId: 'yatavault-sim-01',
           deviceName: 'YataFob Simulator',
           simulatorMode: true,
+          deviceSlot: bleDeviceSlot,
           customSecretHex: customBleSecretHex,
         );
       }
@@ -156,10 +160,12 @@ class VaultController extends Notifier<VaultAppState> {
     }
   }
 
-  /// Immediately purges Master Key in Rust RAM (`Zeroizing`) and enters `COLD_LOCKED`.
+  /// Immediately purges Master Key in Rust RAM (`Zeroizing`), zeroes all tracked
+  /// Dart plaintext buffers + decoded imageCache, and enters `COLD_LOCKED`.
   Future<void> triggerImmediateColdLock({
     String reason = 'Vault locked & RAM zeroized',
   }) async {
+    VolatileMemoryRegistry.instance.purgeAll();
     _mainTickTimer?.cancel();
     _backgroundLockTimer?.cancel();
     await _bleService?.stop();
@@ -175,6 +181,7 @@ class VaultController extends Notifier<VaultAppState> {
         linkState: state.ble.linkState == BleLinkState.unpaired
             ? BleLinkState.unpaired
             : BleLinkState.disconnected,
+        deviceSlot: state.ble.deviceSlot,
         simulatorMode: state.ble.simulatorMode,
         auditLog: <String>[
           '${_ts()} COLD_LOCKED: $reason',
@@ -185,9 +192,11 @@ class VaultController extends Notifier<VaultAppState> {
     );
   }
 
-  /// Transitions `ACTIVE_UNLOCKED -> GRACE_WARNING` with configurable 15–30s countdown.
+  /// Transitions `ACTIVE_UNLOCKED -> GRACE_WARNING` with configurable 15-30s countdown.
+  /// Immediately scrubs active Dart plaintext buffers and decoded image cache.
   void enterGraceWarning(GraceTriggerReason reason) {
     if (state.lockState != VaultLockState.activeUnlocked) return;
+    VolatileMemoryRegistry.instance.purgeAll();
     final graceSeconds = state.policy.gracePeriodSeconds.clamp(15, 30);
     state = state.copyWith(
       lockState: VaultLockState.graceWarning,
@@ -232,16 +241,24 @@ class VaultController extends Notifier<VaultAppState> {
     }
   }
 
-  /// Handles OS app lifecycle changes (background timeout RAM purge).
+  /// Handles OS app lifecycle changes (immediate Dart buffer scrub + background RAM purge).
   void onAppLifecycleChanged(AppLifecycleState lifecycleState) {
     if (state.lockState != VaultLockState.activeUnlocked &&
         state.lockState != VaultLockState.graceWarning) {
       return;
     }
 
+    if (lifecycleState == AppLifecycleState.inactive ||
+        lifecycleState == AppLifecycleState.paused ||
+        lifecycleState == AppLifecycleState.hidden ||
+        lifecycleState == AppLifecycleState.detached) {
+      // Zero all live decrypted Dart buffers & evict imageCache immediately on backgrounding.
+      VolatileMemoryRegistry.instance.purgeAll();
+    }
+
     if (lifecycleState == AppLifecycleState.detached) {
       unawaited(
-        triggerImmediateColdLock(reason: 'App detached — volatile RAM purged'),
+        triggerImmediateColdLock(reason: 'App detached - volatile RAM purged'),
       );
       return;
     }
@@ -253,14 +270,14 @@ class VaultController extends Notifier<VaultAppState> {
       if (timeoutSec <= 0) {
         unawaited(
           triggerImmediateColdLock(
-            reason: 'App backgrounded — immediate RAM purge',
+            reason: 'App backgrounded - immediate RAM purge',
           ),
         );
       } else {
         _backgroundLockTimer = Timer(Duration(seconds: timeoutSec), () {
           unawaited(
             triggerImmediateColdLock(
-              reason: 'Background timeout (${timeoutSec}s) — RAM purged',
+              reason: 'Background timeout (${timeoutSec}s) - RAM purged',
             ),
           );
         });
@@ -308,11 +325,12 @@ class VaultController extends Notifier<VaultAppState> {
     }
   }
 
-  /// Pairs a hardware BLE fob or enables BLE Token Simulator Mode while unlocked.
+  /// Pairs a hardware BLE fob (for multi-device slot 0..3) or enables Simulator Mode.
   Future<String?> pairBleToken({
     required String deviceId,
     required String deviceName,
     required bool simulatorMode,
+    int deviceSlot = 0,
     String? customSecretHex,
   }) async {
     try {
@@ -320,6 +338,7 @@ class VaultController extends Notifier<VaultAppState> {
         deviceId: deviceId,
         deviceName: deviceName,
         simulatorMode: simulatorMode,
+        deviceSlot: deviceSlot,
         customSecretHex: customSecretHex,
       );
       if (simulatorMode) {
@@ -330,10 +349,11 @@ class VaultController extends Notifier<VaultAppState> {
           ble: state.ble.copyWith(
             linkState: BleLinkState.connectedSimulator,
             deviceName: deviceName,
+            deviceSlot: deviceSlot,
             simulatorMode: true,
             faradaySimulated: false,
           ),
-          lastStatusMessage: 'BLE Token Simulator paired & armed',
+          lastStatusMessage: 'BLE Token Simulator paired on Slot $deviceSlot',
           clearErrorMessage: true,
         );
       } else {
@@ -347,12 +367,13 @@ class VaultController extends Notifier<VaultAppState> {
                 ? BleLinkState.connectedHardware
                 : BleLinkState.disconnected,
             deviceName: deviceName,
+            deviceSlot: deviceSlot,
             simulatorMode: false,
             faradaySimulated: false,
           ),
           lastStatusMessage: connected
-              ? 'Hardware BLE fob connected ($deviceName)'
-              : 'Hardware BLE fob paired; awaiting connection',
+              ? 'Hardware BLE fob connected ($deviceName, Slot $deviceSlot)'
+              : 'Hardware BLE fob paired (Slot $deviceSlot); awaiting connection',
           clearErrorMessage: true,
         );
       }
@@ -441,9 +462,12 @@ class VaultController extends Notifier<VaultAppState> {
   }
 
   /// On-the-fly in-memory decryption (never writes temporary plaintext files).
+  /// Registers the returned `Uint8List` with [VolatileMemoryRegistry] so it is
+  /// guaranteed to be zero-filled on viewer disposal, backgrounding, or lock.
   Future<Uint8List?> decryptItemInMemory(String itemId) async {
     try {
-      return await _bridge.readVaultItemInMemory(itemId);
+      final bytes = await _bridge.readVaultItemInMemory(itemId);
+      return VolatileMemoryRegistry.instance.register(bytes);
     } catch (e) {
       state = state.copyWith(errorMessage: 'Decryption failed: $e');
       return null;
@@ -588,6 +612,7 @@ class VaultController extends Notifier<VaultAppState> {
       ble: state.ble.copyWith(
         linkState: bleState,
         deviceName: status.bleDeviceName,
+        deviceSlot: status.bleDeviceSlot,
         simulatorMode: status.bleSimulatorMode,
         faradaySimulated: false,
       ),

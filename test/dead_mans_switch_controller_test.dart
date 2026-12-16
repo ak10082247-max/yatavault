@@ -1,7 +1,10 @@
+import 'dart:convert';
+import 'dart:typed_data';
 import 'dart:ui';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:yatavault/core/security/volatile_memory_registry.dart';
 import 'package:yatavault/data/services/dead_mans_switch_controller.dart';
 import 'package:yatavault/domain/models/vault_models.dart';
 
@@ -232,6 +235,43 @@ void main() {
         VaultLockState.coldLocked,
       );
       expect(bridge.unlocked, isFalse);
+    });
+
+    test(
+        'VolatileMemoryRegistry zero-fills decrypted Uint8List buffers on backgrounding and COLD_LOCKED',
+        () async {
+      final ctrl = container.read(vaultControllerProvider.notifier);
+      await ctrl.createVault(
+        mnemonic: FakeVaultCryptoBridge.sample24WordMnemonic,
+        sessionPin: '445566',
+        policy: const SecurityPolicy(backgroundLockSeconds: 10),
+        enableBleSimulator: false,
+      );
+
+      final item = await ctrl.saveEncryptedItem(
+        filename: 'keys.txt',
+        mimeType: 'text/plain',
+        category: VaultItemCategory.note,
+        plaintextBytes: Uint8List.fromList(utf8.encode('TOP-SECRET-KEY-DATA')),
+      );
+      expect(item, isNotNull);
+
+      final liveBuf = await ctrl.decryptItemInMemory(item!.id);
+      expect(liveBuf, isNotNull);
+      expect(liveBuf!.any((b) => b != 0), isTrue);
+      expect(VolatileMemoryRegistry.instance.activeBufferCount, 1);
+
+      // Backgrounding immediately scrubs all tracked Dart plaintext buffers
+      ctrl.onAppLifecycleChanged(AppLifecycleState.paused);
+      expect(liveBuf.every((b) => b == 0), isTrue);
+      expect(VolatileMemoryRegistry.instance.activeBufferCount, 0);
+
+      // Decrypt again and verify COLD_LOCKED scrubs it deterministically
+      final liveBuf2 = await ctrl.decryptItemInMemory(item.id);
+      expect(liveBuf2!.any((b) => b != 0), isTrue);
+      await ctrl.triggerImmediateColdLock(reason: 'Audit test lock');
+      expect(liveBuf2.every((b) => b == 0), isTrue);
+      expect(VolatileMemoryRegistry.instance.activeBufferCount, 0);
     });
   });
 }
