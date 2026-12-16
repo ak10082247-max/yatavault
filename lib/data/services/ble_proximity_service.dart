@@ -66,7 +66,10 @@ class BleProximityService {
   BleGattSpecification get gattSpec => bridge.bleGattSpec();
 
   bool get isNativeBleSupported {
-    return Platform.isAndroid || Platform.isIOS || Platform.isMacOS;
+    return Platform.isAndroid ||
+        Platform.isIOS ||
+        Platform.isMacOS ||
+        Platform.isWindows;
   }
 
   /// Scans nearby peripherals advertising the YataVault GATT Service UUID.

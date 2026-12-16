@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:yatavault/core/theme/app_theme.dart';
@@ -14,9 +15,28 @@ import 'package:yatavault/ui/screens/onboarding_screen.dart';
 import 'package:yatavault/ui/screens/vault_home_screen.dart';
 import 'package:yatavault/ui/widgets/security_status_bar.dart';
 
+ExternalLibrary? _resolveNativeRustLibrary() {
+  if (Platform.isWindows) {
+    final exeDir = File(Platform.resolvedExecutable).parent.path;
+    final adjacent = p.join(exeDir, 'yatavault_core.dll');
+    if (File(adjacent).existsSync()) {
+      return ExternalLibrary.open(adjacent);
+    }
+  } else if (Platform.isLinux) {
+    final exeDir = File(Platform.resolvedExecutable).parent.path;
+    final adjacent = p.join(exeDir, 'lib', 'libyatavault_core.so');
+    if (File(adjacent).existsSync()) {
+      return ExternalLibrary.open(adjacent);
+    }
+  } else if (Platform.isAndroid) {
+    return ExternalLibrary.open('libyatavault_core.so');
+  }
+  return null;
+}
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await RustLib.init();
+  await RustLib.init(externalLibrary: _resolveNativeRustLibrary());
 
   final supportDir = await getApplicationSupportDirectory();
   final vaultDir = Directory(p.join(supportDir.path, 'yatavault_store'));
