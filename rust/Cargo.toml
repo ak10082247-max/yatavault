@@ -1,0 +1,56 @@
+[package]
+name = "yatavault_core"
+version = "1.0.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+description = "Air-gapped cryptographic vault engine, volatile memory zeroization, and BLE HMAC-SHA256 authentication core for YataVault"
+
+[lib]
+name = "yatavault_core"
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[dependencies]
+# Core audited cryptography (strictly zero networking crates)
+aes-gcm = "0.10"
+argon2 = "0.5"
+bip39 = { version = "2.1", features = ["zeroize"] }
+hmac = "0.12"
+rand = { version = "0.8", features = ["getrandom"] }
+sha2 = "0.10"
+subtle = "2.6"
+zeroize = { version = "1.8", features = ["derive"] }
+
+# Serialization & identifiers (pure local, no network I/O)
+hex = "0.4"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2.0"
+uuid = { version = "1.11", features = ["v4"] }
+
+# Flutter Rust Bridge FFI runtime
+flutter_rust_bridge = "=2.13.0"
+
+[dev-dependencies]
+tempfile = "3.14"
+
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3
+
+[profile.dev.package.aes-gcm]
+opt-level = 3
+
+[profile.dev.package.sha2]
+opt-level = 3
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(frb_expand)'] }
