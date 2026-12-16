@@ -1,0 +1,55 @@
+name: YataVault Security & Test CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  airgap-audit:
+    name: Air-Gap & Zero-Telemetry Audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run automated air-gap manifest & dependency audit
+        run: |
+          chmod +x scripts/verify_airgap.sh
+          ./scripts/verify_airgap.sh
+
+  rust-core-tests:
+    name: Rust Crypto & Vault Engine Tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Run clippy
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Run all Rust cryptographic & zeroization unit tests
+        run: cargo test -- --nocapture
+
+  flutter-tests:
+    name: Flutter Static Analysis & Widget/Integration Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build Rust cdylib for FFI integration test
+        working-directory: rust
+        run: cargo build
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Install Dart dependencies
+        run: flutter pub get
+      - name: Static analysis
+        run: dart analyze --fatal-warnings
+      - name: Run Flutter unit, widget, air-gap, and FFI tests
+        run: flutter test
